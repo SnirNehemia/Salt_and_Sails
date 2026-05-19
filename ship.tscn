@@ -1,0 +1,16 @@
+[gd_scene load_steps=2 format=3 uid="uid://ship"]
+
+[ext_resource type="Script" path="res://ship.gd" id="1_ship"]
+
+[node name="Ship" type="Node2D"]
+script = ExtResource("1_ship")
+
+[node name="Hull" type="Polygon2D" parent="."]
+color = Color(0.55, 0.36, 0.2, 1)
+polygon = PackedVector2Array(40, 0, 20, -14, -24, -14, -30, 0, -24, 14, 20, 14)
+
+[node name="Bow" type="Polygon2D" parent="."]
+color = Color(0.75, 0.55, 0.3, 1)
+polygon = PackedVector2Array(40, 0, 24, -10, 24, 10)
+
+[node name="Camera" type="Camera2D" parent="."]
