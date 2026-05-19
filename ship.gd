@@ -1,38 +1,53 @@
 extends Node2D
 # Ship — heading + velocity with constant forward thrust.
-# M1: one player steers with p1_left / p1_right. No sails, no wind yet.
-# Tunables below are the knobs for boat *feel* — tweak freely.
+# Physics are written in "ship-length" units so the feel stays consistent
+# as the ship is resized: `ship_length` is the only pixel-scale knob.
+# `mass` divides accelerations (linear and angular) but does not change
+# top speeds — heavier ships take longer to wind up.
 
-# --- Tunables (boat feel lives here) ---
+# --- Ship identity ---
 
-# Constant forward acceleration along the ship's heading (pixels/sec^2).
-@export var thrust: float = 60.0
+# Bow-to-stern length in pixels. Must match the hull polygon in ship.tscn.
+# All linear speeds and accelerations are multiplied by this to convert
+# normalized tunables below into pixel units.
+@export var ship_length: float = 150.0
 
-# Hard cap on linear speed (pixels/sec).
-@export var max_speed: float = 180.0
+# Inertia multiplier. 1.0 = baseline. 2.0 = takes twice as long to reach
+# top speed and full turn rate (top speed and max turn rate themselves are
+# unchanged). Future: heavier ship hulls / damaged ship = higher mass.
+@export var mass: float = 1.0
+
+# --- Linear motion (normalized — independent of ship size) ---
+
+# Top speed in ship-lengths per second.
+@export var max_speed: float = 1.4
+
+# Forward thrust in ship-lengths per sec² (before mass divides it).
+@export var thrust: float = 0.46
 
 # Drag along the ship's heading (per second). Low = ship glides forward.
 @export var forward_drag: float = 0.4
 
-# Drag perpendicular to the ship's heading (per second). HIGH = the hull
-# "grips" the water sideways, so velocity realigns with heading instead of
-# skidding. Low values feel like a hovercraft / spaceship.
+# Drag perpendicular to the ship's heading (per second). High = hull
+# "grips" the water sideways, so velocity realigns with heading instead
+# of skidding. Low = hovercraft / spaceship feel.
 @export var lateral_drag: float = 3.0
 
-# How hard the wheel pushes angular velocity when held (radians/sec^2).
-@export var turn_accel: float = 1.5
+# --- Angular motion (in rad/s — independent of ship size) ---
 
-# Cap on how fast the ship can rotate (radians/sec).
+# Max turn rate when wheel is held at full speed.
 # Combined with max_speed this sets the minimum turn radius:
-#   radius ≈ max_speed / max_turn_rate  → 180 / 1.0 = ~180 px (~360 px circle).
+#   radius_in_lengths ≈ max_speed / max_turn_rate.
 @export var max_turn_rate: float = 1.0
 
-# Angular drag (per second). Higher = wheel re-centers faster when released.
+# How fast the wheel reaches max_turn_rate (rad/s², before mass divides it).
+@export var turn_accel: float = 1.5
+
+# Decay rate of angular velocity when wheel is released (per second).
 @export var angular_drag: float = 3.0
 
-# Turn-rate-scales-with-speed: at 0 speed, turning is multiplied by this.
-# At max_speed, it's multiplied by 1.0. A stalled ship barely turns.
-# (This is the §4 tension knob — preview of M4 feel; safe to leave for now.)
+# At standstill, turn rate is multiplied by this. At max_speed, by 1.0.
+# A stalled ship barely turns — creates real tension near hazards.
 @export var turn_scale_at_zero_speed: float = 0.2
 
 # --- Runtime state ---
@@ -42,18 +57,23 @@ var angular_velocity: float = 0.0
 
 
 func _physics_process(delta: float) -> void:
+	# Resolve normalized tunables into pixel-space physics for this frame.
+	var max_speed_px: float = max_speed * ship_length
+	var thrust_px: float = thrust * ship_length / mass
+	var eff_turn_accel: float = turn_accel / mass
+
 	# Read steering input (-1 left, +1 right, 0 none).
 	var steer: float = Input.get_axis("p1_left", "p1_right")
 
 	# Turn rate scales with current speed so a stalled ship barely turns.
-	var speed_ratio: float = clamp(velocity.length() / max_speed, 0.0, 1.0)
+	var speed_ratio: float = clamp(velocity.length() / max_speed_px, 0.0, 1.0)
 	var turn_scale: float = lerp(turn_scale_at_zero_speed, 1.0, speed_ratio)
 
 	# Active steering ramps toward target turn rate; releasing decays to 0.
-	# Keeping these two cases separate avoids drag fighting input.
+	# Two separate cases avoids drag fighting input.
 	if absf(steer) > 0.01:
 		var target_turn_rate: float = steer * max_turn_rate * turn_scale
-		angular_velocity = move_toward(angular_velocity, target_turn_rate, turn_accel * delta)
+		angular_velocity = move_toward(angular_velocity, target_turn_rate, eff_turn_accel * delta)
 	else:
 		angular_velocity = move_toward(angular_velocity, 0.0, angular_drag * delta)
 
@@ -62,7 +82,7 @@ func _physics_process(delta: float) -> void:
 	# Constant forward thrust along current heading.
 	# In Godot 2D, rotation 0 points right, so forward = (cos, sin) = Vector2.RIGHT rotated.
 	var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
-	velocity += forward * thrust * delta
+	velocity += forward * thrust_px * delta
 
 	# Split velocity into forward and lateral components, apply different drags.
 	# Lateral drag is high so the hull "grips" the water and velocity realigns
@@ -73,8 +93,8 @@ func _physics_process(delta: float) -> void:
 	lateral_vel *= 1.0 - clamp(lateral_drag * delta, 0.0, 1.0)
 	velocity = forward_vel + lateral_vel
 
-	# Speed cap.
-	if velocity.length() > max_speed:
-		velocity = velocity.normalized() * max_speed
+	# Speed cap (in pixel units).
+	if velocity.length() > max_speed_px:
+		velocity = velocity.normalized() * max_speed_px
 
 	position += velocity * delta
