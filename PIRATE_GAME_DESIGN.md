@@ -90,6 +90,48 @@ sail station meaningful and forces teamwork.
 
 Show wind direction on screen (a simple arrow / pennant) so players can read it.
 
+## 4b. Two-Sail / Called-Tack — DEFERRED to M4.5 (M4 still ships ONE sail)
+
+[Unchanged from prior: M4 = one sail + wind + no-go cone + tacking.
+ Backbone = Mechanic 2 (split control). Stakes = Mechanic 1
+ (momentum tax / irons). Mechanic 3 rejected. #1 dial = irons
+ severity. Do NOT build until M4 proves tacking fun.]
+
+RESOLVED — tack direction:
+Geometry forces the tack direction. The steerer owns ONLY the
+timing decision ("when"). No port/starboard choice. Rationale:
+one clean decision under pressure > two muddy ones; keeps the
+call a pure timing handoff ("TACKING NOW!"), not a navigation
+mouthful.
+
+Strong implication to verify in M4.5 feel-test (not locked):
+Because direction is forced, the sail handler's manoeuvre input
+likely needs only ONE timed "throw sail across" key, NOT left/
+right. Game knows the correct side. This:
+  - drops manoeuvre sail from 2 keys to 1
+  - kills the "two players both press L/R" muddle
+  - keeps P1/P2 clusters tight, low keyboard rollover
+Sail handler's full job becomes: main sail up/down (power) +
+one timed throw key (tack assist).
+
+Accepted cost:
+Sail handler is PURELY REACTIVE during the tack itself (listen,
+watch, hit the beat). This concentrates — does not add — the
+existing risk: if the timing window is too forgiving, the sail
+handler's tack role becomes a button-press-on-cue. Raises the
+stakes on tuning the timing window + irons penalty correctly.
+
+Where sail handler depth actually lives (already in Mechanic 1):
+NOT a second decision inside the tack. It's the main-sail power
+management BRACKETING the tack — drop to pivot clean, re-raise to
+rebuild speed. Tack beat = dramatic punctuation; power management
+= the continuous judgment. Do NOT add in-tack decisions to
+compensate (that's the rejected heavier post-v1 design).
+
+Status: 4b spec is now DRAWER-COMPLETE. No further M4.5 design
+until M4 ships and proves one-sail tacking is fun. Next action is
+M4, not more of this.
+
 ---
 
 ## 5. Hazards
@@ -174,6 +216,13 @@ level 0–1. Test: one player steers while the other changes speed.
 Add wind direction + strength. Implement the thrust formula (§4). Add an
 on-screen wind indicator. Tune until sailing with vs. against the wind feels
 clearly different and the two stations genuinely depend on each other.
+> NOTE: M4 ships ONE sail only. The two-sail / called-tack design is
+> deferred to M4.5 — see §4b. Do not build sail #2 in M4.
+
+**M4.5 — Called tack / two-sail (CONDITIONAL — see §4b)**
+Only build if M4's one-sail tacking proves fun but the sail handler
+feels passive during the tack. Full spec in §4b. Default assumption:
+not built unless M4 feel-test triggers it.
 
 **M5 — World, map & treasure**
 A larger sea world with a camera that follows the ship. Place 1 treasure X at

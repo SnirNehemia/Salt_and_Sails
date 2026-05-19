@@ -55,6 +55,32 @@ ship response.
 
 ---
 
+## Wind — [`wind.gd`](wind.gd)
+
+World property the ship reads each frame. Drives the alignment factor in
+the thrust formula: `effective_thrust = base_thrust * sail_level * alignment * wind_strength`,
+where `alignment = (forward·wind_direction + 1) / 2` (1 = with the wind,
+0.5 = perpendicular, 0 = into the wind).
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `wind_angle_degrees` | `0.0` | degrees | Direction the wind blows toward. 0 = east, 90 = south (screen-down), 180 = west, 270 = north. |
+| `wind_strength` | `1.0` | unitless multiplier | Global scalar on wind-driven thrust. Bump higher (1.5–2.0) if average sailing feels too sluggish since alignment now scales the thrust down most of the time. |
+| `min_alignment` | `0.25` | unitless, 0..1 | Soft floor on the alignment factor. Sailing directly into the wind still gives this much thrust (so the ship is never fully dead). Also softens the whole curve — perpendicular gives `lerp(0.25, 1.0, 0.5) = 0.625` instead of `0.5`. Set to 0 to restore the "dead into the wind" model. |
+
+### Wind Indicator — [`wind_indicator.gd`](wind_indicator.gd)
+
+HUD arrow. Pure visual, no gameplay effect.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `arrow_color` | white, α=0.9 | Color | Arrow color. |
+| `shaft_length` | `44.0` | pixels | Total arrow length (tail to tip). |
+| `shaft_thickness` | `3.0` | pixels | Stroke width of the shaft. |
+| `arrowhead_size` | `14.0` | pixels | Length and half-width of the arrowhead triangle. |
+
+---
+
 ## Station Visual — [`station.gd`](station.gd) (base class)
 
 | Parameter | Default | Units | What it does |

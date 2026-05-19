@@ -60,6 +60,10 @@ extends Node2D
 # Sails station — provides `sail_level` (0..1).
 @onready var sails: Node = $Sails
 
+# Wind node in the world — provides `wind_direction` (Vector2) and
+# `wind_strength` (float). Read each frame for the alignment formula.
+@onready var _wind: Node = get_node_or_null("/root/Main/Wind")
+
 # --- Runtime state ---
 
 var velocity: Vector2 = Vector2.ZERO
@@ -92,12 +96,22 @@ func _physics_process(delta: float) -> void:
 
 	rotation += angular_velocity * delta
 
-	# Forward thrust along current heading, scaled by how much sail is raised.
+	# Forward thrust formula: thrust * sail_level * alignment * wind_strength.
 	# In Godot 2D, rotation 0 points right, so forward = (cos, sin) = Vector2.RIGHT rotated.
-	# M4 will further multiply this by wind alignment (sailing into the wind
-	# = sluggish, with the wind = full speed).
 	var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
-	velocity += forward * thrust_px * sail_level * delta
+
+	# Alignment factor. Raw value (0..1) is high when sailing with the wind
+	# and low when sailing into it. We then lerp from `min_alignment` to 1.0
+	# so the curve has a soft floor — even against the wind the ship gets
+	# `min_alignment` of its thrust, never fully dead.
+	var alignment: float = 1.0
+	var wind_str: float = 1.0
+	if _wind != null:
+		var raw: float = (forward.dot(_wind.wind_direction) + 1.0) * 0.5
+		alignment = lerpf(_wind.min_alignment, 1.0, raw)
+		wind_str = _wind.wind_strength
+
+	velocity += forward * thrust_px * sail_level * alignment * wind_str * delta
 
 	# Split velocity into forward and lateral components, apply different drags.
 	# Lateral drag is high so the hull "grips" the water and velocity realigns

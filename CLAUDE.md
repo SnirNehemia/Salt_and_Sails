@@ -42,7 +42,7 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M3 done, on M4.
+**Current milestone:** M4 done, on M4.5.
 (Update this line as we progress.)
 
 ---

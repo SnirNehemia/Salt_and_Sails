@@ -1,8 +1,10 @@
-[gd_scene load_steps=4 format=3 uid="uid://main"]
+[gd_scene load_steps=6 format=3 uid="uid://main"]
 
 [ext_resource type="PackedScene" uid="uid://ship" path="res://ship.tscn" id="1_ship"]
 [ext_resource type="Script" uid="uid://cig4dupf3ee5" path="res://waves.gd" id="2_waves"]
 [ext_resource type="Script" uid="uid://cjq7yn3gmuknm" path="res://hud_sails_label.gd" id="3_hud_sails"]
+[ext_resource type="Script" uid="uid://c7tmbwmsjdhkv" path="res://wind.gd" id="4_wind"]
+[ext_resource type="Script" uid="uid://h577h20aqth2" path="res://wind_indicator.gd" id="5_wind_indicator"]
 
 [node name="Main" type="Node2D"]
 
@@ -16,6 +18,9 @@ color = Color(0.102, 0.435, 0.659, 1)
 
 [node name="Waves" type="Node2D" parent="."]
 script = ExtResource("2_waves")
+
+[node name="Wind" type="Node2D" parent="."]
+script = ExtResource("4_wind")
 
 [node name="Ship" parent="." instance=ExtResource("1_ship")]
 position = Vector2(576, 324)
@@ -33,3 +38,18 @@ theme_override_constants/outline_size = 4
 theme_override_font_sizes/font_size = 28
 text = "Sails: 0%"
 script = ExtResource("3_hud_sails")
+
+[node name="WindLabel" type="Label" parent="HUD"]
+offset_left = 1020.0
+offset_top = 20.0
+offset_right = 1140.0
+offset_bottom = 50.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 22
+text = "WIND"
+
+[node name="WindIndicator" type="Node2D" parent="HUD"]
+position = Vector2(1080, 90)
+script = ExtResource("5_wind_indicator")
