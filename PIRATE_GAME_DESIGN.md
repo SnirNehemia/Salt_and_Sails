@@ -128,9 +128,20 @@ rebuild speed. Tack beat = dramatic punctuation; power management
 = the continuous judgment. Do NOT add in-tack decisions to
 compensate (that's the rejected heavier post-v1 design).
 
-Status: 4b spec is now DRAWER-COMPLETE. No further M4.5 design
-until M4 ships and proves one-sail tacking is fun. Next action is
-M4, not more of this.
+Status: SHIPPED in M4.5 (2026-05-20). See TUNING.md "M4.5 — Irons
+cone & called tack" for the parameter map, and ship.gd for the
+TackState enum + state machine. Behaviour delivered:
+  - Irons cone (60° default) drops alignment to 0.05 while inside.
+  - Two-phase timing: 1.5s yellow countdown → 0.5s orange window.
+  - Q (P1) / `/` (P2) is the throw key, read by sails.gd while
+    occupied; throw during yellow = false-start IRONS_STALLED.
+  - Successful throw applies a forward impulse scaled by
+    `(1 - sail_level)` AND a 1.5s grace boosting alignment to 0.8.
+    Folded sails ≈ 65% max-speed boost; full sails ≈ 10%.
+  - Sail-handler decision = whether to drop sails BEFORE the
+    throw (bigger impulse, less thrust on the new tack) — matches
+    the §4b power-management framing.
+A second physical sail remains deferred; not needed so far.
 
 ---
 
@@ -219,10 +230,11 @@ clearly different and the two stations genuinely depend on each other.
 > NOTE: M4 ships ONE sail only. The two-sail / called-tack design is
 > deferred to M4.5 — see §4b. Do not build sail #2 in M4.
 
-**M4.5 — Called tack / two-sail (CONDITIONAL — see §4b)**
-Only build if M4's one-sail tacking proves fun but the sail handler
-feels passive during the tack. Full spec in §4b. Default assumption:
-not built unless M4 feel-test triggers it.
+**M4.5 — Called tack (SHIPPED — see §4b)**
+Irons cone + two-phase tack timing (yellow countdown → orange window
+→ green grace / red fail). Throw key = Q / `/`. Sail-level-scaled
+impulse on success creates the "drop sails to pivot, raise after"
+power-management loop. Second physical sail remains deferred.
 
 **M5 — World, map & treasure**
 A larger sea world with a camera that follows the ship. Place 1 treasure X at

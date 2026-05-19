@@ -66,7 +66,30 @@ where `alignment = (forward·wind_direction + 1) / 2` (1 = with the wind,
 |---|---|---|---|
 | `wind_angle_degrees` | `0.0` | degrees | Direction the wind blows toward. 0 = east, 90 = south (screen-down), 180 = west, 270 = north. |
 | `wind_strength` | `1.0` | unitless multiplier | Global scalar on wind-driven thrust. Bump higher (1.5–2.0) if average sailing feels too sluggish since alignment now scales the thrust down most of the time. |
-| `min_alignment` | `0.25` | unitless, 0..1 | Soft floor on the alignment factor. Sailing directly into the wind still gives this much thrust (so the ship is never fully dead). Also softens the whole curve — perpendicular gives `lerp(0.25, 1.0, 0.5) = 0.625` instead of `0.5`. Set to 0 to restore the "dead into the wind" model. |
+| `min_alignment` | `0.25` | unitless, 0..1 | Soft floor on the alignment factor — applied **outside the irons cone**. Inside the cone, `irons_alignment` takes over. |
+
+### M4.5 — Irons cone & called tack
+
+Inside the irons cone, the alignment formula above is replaced by either
+`irons_alignment` (stuck) or `tack_alignment` (mid-tack). State machine
+lives in [`ship.gd`](ship.gd) (`enum TackState`). Tack throw signal lives
+in [`sails.gd`](sails.gd) (`tack_thrown`).
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `irons_cone_degrees` | `60.0` | degrees | Total angular width of the no-go zone centered on directly-upwind (30° each side). Narrow = small targeted irons; wide = "you can't sail anywhere near upwind". |
+| `irons_alignment` | `0.05` | unitless, 0..1 | Alignment factor while inside the cone with no active tack grace. Tiny = the ship grinds to a halt in irons; higher = forgiving. |
+| `tack_warning_seconds` | `1.5` | seconds | Lead-in countdown after the ship enters the cone, BEFORE the throw window opens. Sail visual fades to pastel yellow. **Pressing the throw key during this phase is a false start — ship goes straight to IRONS_STALLED.** Sail handler must wait for the orange (window) phase. |
+| `tack_window_seconds` | `0.5` | seconds | Reaction window AFTER the warning countdown ends. HUD shows "TACK!". Throw press in this window = successful tack. Window expires without throw = `IRONS_STALLED`. |
+| `tack_alignment` | `0.8` | unitless, 0..1 | Alignment factor inside the cone during the grace period after a successful throw. High = ship coasts through; lower = even a "good" tack loses noticeable speed. |
+| `tack_grace_seconds` | `1.5` | seconds | Duration of the grace period after a successful tack throw. If the ship is still in the cone when this expires, irons returns. Should be longer than the time the ship typically takes to turn through the cone. |
+| `tack_impulse` | `0.91` | ship-lengths / sec | Forward velocity impulse on a successful throw, applied when sails are fully folded. ≈ 65% of max_speed at default settings (`0.91 / 1.4 ≈ 0.65`). |
+| `tack_impulse_min_factor` | `0.15` | unitless, 0..1 | Fraction of `tack_impulse` that still gets applied when sails are fully raised. So full-sail tacks still get a small boost (~9.75% of max_speed). Set to 0 for the strict "no boost at full sails" model. |
+
+**Tack-tuning playbook** (from [§4b](PIRATE_GAME_DESIGN.md)):
+- *Irons is too punishing* → raise `irons_alignment` first; only change `irons_cone_degrees` as a last resort.
+- *Tack timing too forgiving* → shrink `tack_window_seconds` before nerfing `tack_alignment`.
+- *Even good tacks feel sluggish* → raise `tack_alignment`, or shorten `tack_grace_seconds` so grace doesn't outlast the cone crossing.
 
 ### Wind Indicator — [`wind_indicator.gd`](wind_indicator.gd)
 
@@ -78,6 +101,29 @@ HUD arrow. Pure visual, no gameplay effect.
 | `shaft_length` | `44.0` | pixels | Total arrow length (tail to tip). |
 | `shaft_thickness` | `3.0` | pixels | Stroke width of the shaft. |
 | `arrowhead_size` | `14.0` | pixels | Length and half-width of the arrowhead triangle. |
+
+---
+
+## HUD Sails Visual — [`hud_sails.gd`](hud_sails.gd)
+
+Replaces the old "Sails: X%" text label. Draws a wooden yard with a white
+sail unfurling downward. Tack state changes the sail's render height and tint.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `yard_width` | `130.0` | pixels | Width of the brown yard beam at the top. |
+| `yard_height` | `12.0` | pixels | Thickness of the yard. |
+| `yard_color` | brown | Color | Yard color (wood). |
+| `sail_max_height` | `95.0` | pixels | Height of the sail when fully raised (sail_level = 1.0). |
+| `sail_inset` | `6.0` | pixels | Horizontal inset of the sail body from each end of the yard. |
+| `sail_color` | near-white | Color | Sail body color. Multiplied by tack-state tint. |
+| `sail_shadow_color` | light gray | Color | Color of the vertical fold stripes that suggest fabric shading. Multiplied by tint. |
+| `fold_count` | `3` | integer | Number of vertical fold stripes on the sail. |
+| `fold_width` | `4.0` | pixels | Width of each fold stripe. |
+| `pastel_yellow` | (1.0, 0.96, 0.55) | Color | Tint at the end of the tack warning countdown (gradually faded in from white). |
+| `pastel_orange` | (1.0, 0.78, 0.5) | Color | Tint during the throw window (the moment to press). |
+| `pastel_red` | (1.0, 0.6, 0.6) | Color | Tint when the throw was missed (IRONS_STALLED). |
+| `pastel_green` | (0.65, 0.95, 0.7) | Color | Tint after a successful throw (TACK_GRACE). |
 
 ---
 

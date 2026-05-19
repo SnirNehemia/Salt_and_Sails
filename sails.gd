@@ -4,6 +4,12 @@ extends "res://station.gd"
 # instantly, but the actual `sail_level` smoothly chases it — that's the
 # delay between a player tapping the rigging and the canvas catching wind.
 # The ship reads `sail_level`; the HUD does too.
+#
+# M4.5: the occupant's `_tack` key (Q for p1, RShift for p2) emits the
+# `tack_thrown` signal — the ship listens for this and uses it to
+# transition out of the IRONS_WINDOW state.
+
+signal tack_thrown(player: Node)
 
 # How much each up/down tap changes the commanded sail level.
 @export var step: float = 0.25
@@ -26,6 +32,8 @@ func _handle_occupied_input(player: Node, _delta: float) -> void:
 		_target_level = clampf(_target_level + step, 0.0, 1.0)
 	elif Input.is_action_just_pressed(player.input_prefix + "_down"):
 		_target_level = clampf(_target_level - step, 0.0, 1.0)
+	if Input.is_action_just_pressed(player.input_prefix + "_tack"):
+		tack_thrown.emit(player)
 
 
 func _physics_process(delta: float) -> void:
