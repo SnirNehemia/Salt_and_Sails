@@ -1,0 +1,16 @@
+[gd_scene load_steps=3 format=3 uid="uid://sails"]
+
+[ext_resource type="Script" path="res://sails.gd" id="1_sails"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_sails"]
+radius = 10.0
+
+[node name="Sails" type="Area2D"]
+script = ExtResource("1_sails")
+
+[node name="Visual" type="Polygon2D" parent="."]
+color = Color(0.35, 0.35, 0.35, 1)
+polygon = PackedVector2Array(-8, 8, 8, 8, 0, -10)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_sails")

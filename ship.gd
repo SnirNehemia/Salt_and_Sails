@@ -1,5 +1,7 @@
 extends Node2D
-# Ship — heading + velocity with constant forward thrust.
+# Ship — heading + velocity. Steering comes from the Wheel station, thrust
+# scales with sail_level from the Sails station. Both nodes are wired in
+# ship.tscn via @export.
 # Physics are written in "ship-length" units so the feel stays consistent
 # as the ship is resized: `ship_length` is the only pixel-scale knob.
 # `mass` divides accelerations (linear and angular) but does not change
@@ -26,7 +28,7 @@ extends Node2D
 @export var thrust: float = 0.46
 
 # Drag along the ship's heading (per second). Low = ship glides forward.
-@export var forward_drag: float = 0.4
+@export var forward_drag: float = 0.3
 
 # Drag perpendicular to the ship's heading (per second). High = hull
 # "grips" the water sideways, so velocity realigns with heading instead
@@ -50,6 +52,14 @@ extends Node2D
 # A stalled ship barely turns — creates real tension near hazards.
 @export var turn_scale_at_zero_speed: float = 0.2
 
+# --- Stations the ship reads from ---
+
+# Wheel station — provides `steering` (-1..+1).
+@onready var wheel: Node = $Wheel
+
+# Sails station — provides `sail_level` (0..1).
+@onready var sails: Node = $Sails
+
 # --- Runtime state ---
 
 var velocity: Vector2 = Vector2.ZERO
@@ -62,8 +72,11 @@ func _physics_process(delta: float) -> void:
 	var thrust_px: float = thrust * ship_length / mass
 	var eff_turn_accel: float = turn_accel / mass
 
-	# Read steering input (-1 left, +1 right, 0 none).
-	var steer: float = Input.get_axis("p1_left", "p1_right")
+	# Pull steering from the wheel station (0 if nobody at the wheel).
+	var steer: float = wheel.steering if wheel != null else 0.0
+
+	# Pull sail level from the sails station (0 if no sails configured).
+	var sail_level: float = sails.sail_level if sails != null else 0.0
 
 	# Turn rate scales with current speed so a stalled ship barely turns.
 	var speed_ratio: float = clamp(velocity.length() / max_speed_px, 0.0, 1.0)
@@ -79,10 +92,12 @@ func _physics_process(delta: float) -> void:
 
 	rotation += angular_velocity * delta
 
-	# Constant forward thrust along current heading.
+	# Forward thrust along current heading, scaled by how much sail is raised.
 	# In Godot 2D, rotation 0 points right, so forward = (cos, sin) = Vector2.RIGHT rotated.
+	# M4 will further multiply this by wind alignment (sailing into the wind
+	# = sluggish, with the wind = full speed).
 	var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
-	velocity += forward * thrust_px * delta
+	velocity += forward * thrust_px * sail_level * delta
 
 	# Split velocity into forward and lateral components, apply different drags.
 	# Lateral drag is high so the hull "grips" the water and velocity realigns

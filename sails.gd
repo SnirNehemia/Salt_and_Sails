@@ -1,0 +1,35 @@
+extends "res://station.gd"
+# Sails station: while occupied, occupant taps up/down to raise/lower the
+# sails in discrete steps. The commanded level (`_target_level`) changes
+# instantly, but the actual `sail_level` smoothly chases it — that's the
+# delay between a player tapping the rigging and the canvas catching wind.
+# The ship reads `sail_level`; the HUD does too.
+
+# How much each up/down tap changes the commanded sail level.
+@export var step: float = 0.25
+
+# How fast actual sail_level chases the commanded target.
+# Units are sail-level-units per second. response_rate = 0.4 → going from
+# fully furled (0) to fully raised (1) takes 2.5 seconds; a single 10% tap
+# resolves in ~0.25 seconds. Lower this to make sails feel sluggish.
+@export var response_rate: float = 0.2
+
+# Current physical position of the sails — what the ship and HUD read.
+var sail_level: float = 0.0
+
+# Player-commanded target. Set by tapping up/down at the station.
+var _target_level: float = 0.0
+
+
+func _handle_occupied_input(player: Node, _delta: float) -> void:
+	if Input.is_action_just_pressed(player.input_prefix + "_up"):
+		_target_level = clampf(_target_level + step, 0.0, 1.0)
+	elif Input.is_action_just_pressed(player.input_prefix + "_down"):
+		_target_level = clampf(_target_level - step, 0.0, 1.0)
+
+
+func _physics_process(delta: float) -> void:
+	# Inherited: handle claim/release + dispatch to _handle_occupied_input.
+	super._physics_process(delta)
+	# Smoothly slide actual sail level toward the commanded target.
+	sail_level = move_toward(sail_level, _target_level, response_rate * delta)
