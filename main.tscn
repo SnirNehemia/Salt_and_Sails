@@ -1,10 +1,11 @@
-[gd_scene load_steps=6 format=3 uid="uid://main"]
+[gd_scene load_steps=7 format=3 uid="uid://main"]
 
 [ext_resource type="PackedScene" uid="uid://ship" path="res://ship.tscn" id="1_ship"]
 [ext_resource type="Script" uid="uid://cig4dupf3ee5" path="res://waves.gd" id="2_waves"]
 [ext_resource type="Script" uid="uid://c7tmbwmsjdhkv" path="res://wind.gd" id="4_wind"]
 [ext_resource type="Script" uid="uid://h577h20aqth2" path="res://wind_indicator.gd" id="5_wind_indicator"]
 [ext_resource type="Script" uid="uid://rt2whn4t583" path="res://hud_sails.gd" id="6_hud_sails_visual"]
+[ext_resource type="Script" uid="uid://crfvhgd73o4im" path="res://hud_irons_overlay.gd" id="7_irons_overlay"]
 
 [node name="Main" type="Node2D"]
 
@@ -27,8 +28,17 @@ position = Vector2(576, 324)
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
+[node name="IronsOverlay" type="ColorRect" parent="HUD"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0)
+script = ExtResource("7_irons_overlay")
+
 [node name="SailsVisual" type="Node2D" parent="HUD"]
-position = Vector2(24, 24)
+position = Vector2(110, 30)
 script = ExtResource("6_hud_sails_visual")
 
 [node name="WindLabel" type="Label" parent="HUD"]

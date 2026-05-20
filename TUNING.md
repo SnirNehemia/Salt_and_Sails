@@ -83,8 +83,8 @@ in [`sails.gd`](sails.gd) (`tack_thrown`).
 | `tack_window_seconds` | `0.5` | seconds | Reaction window AFTER the warning countdown ends. HUD shows "TACK!". Throw press in this window = successful tack. Window expires without throw = `IRONS_STALLED`. |
 | `tack_alignment` | `0.8` | unitless, 0..1 | Alignment factor inside the cone during the grace period after a successful throw. High = ship coasts through; lower = even a "good" tack loses noticeable speed. |
 | `tack_grace_seconds` | `1.5` | seconds | Duration of the grace period after a successful tack throw. If the ship is still in the cone when this expires, irons returns. Should be longer than the time the ship typically takes to turn through the cone. |
-| `tack_impulse` | `0.91` | ship-lengths / sec | Forward velocity impulse on a successful throw, applied when sails are fully folded. ≈ 65% of max_speed at default settings (`0.91 / 1.4 ≈ 0.65`). |
-| `tack_impulse_min_factor` | `0.15` | unitless, 0..1 | Fraction of `tack_impulse` that still gets applied when sails are fully raised. So full-sail tacks still get a small boost (~9.75% of max_speed). Set to 0 for the strict "no boost at full sails" model. |
+| `tack_impulse` | `1.12` | ship-lengths / sec | Forward velocity impulse on a successful throw, applied when sails are fully folded. ≈ 80% of max_speed at default settings (`1.12 / 1.4 = 0.8`). |
+| `tack_impulse_min_factor` | `0.05` | unitless, 0..1 | Fraction of `tack_impulse` that still gets applied when sails are fully raised. So full-sail tacks get only ~4% of max_speed — making folded-sail tacks ~20× more rewarding and effectively obligating sail drops for upwind progress. Set to 0 for "no boost at full sails". |
 
 **Tack-tuning playbook** (from [§4b](PIRATE_GAME_DESIGN.md)):
 - *Irons is too punishing* → raise `irons_alignment` first; only change `irons_cone_degrees` as a last resort.
@@ -124,6 +124,76 @@ sail unfurling downward. Tack state changes the sail's render height and tint.
 | `pastel_orange` | (1.0, 0.78, 0.5) | Color | Tint during the throw window (the moment to press). |
 | `pastel_red` | (1.0, 0.6, 0.6) | Color | Tint when the throw was missed (IRONS_STALLED). |
 | `pastel_green` | (0.65, 0.95, 0.7) | Color | Tint after a successful throw (TACK_GRACE). |
+
+### Countdown ring (around the sail icon)
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `ring_radius` | `78.0` | pixels | Radius of the ring drawn around the icon. |
+| `ring_thickness` | `5.0` | pixels | Stroke width. |
+| `ring_yellow` | (1.0, 0.96, 0.55) | Color | Ring color during the warning countdown. Fills clockwise from the top as `tack_progress` advances. |
+| `ring_orange` | (1.0, 0.72, 0.4) | Color | Full ring color during the throw window. |
+
+### Pulse during throw window
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `pulse_amplitude` | `0.10` | unitless | Peak scale wobble of the sail icon during TACK_WINDOW (±10% of base size). |
+| `pulse_frequency` | `4.0` | Hz | How fast the pulse oscillates. |
+
+### Verdict burst (one-shot on TACK_GRACE / IRONS_STALLED entry)
+
+Triggered on the transition INTO either terminal state. Lasts `burst_duration`,
+then disappears.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `burst_duration` | `0.4` | seconds | Total length of the burst animation. |
+| `burst_radius_start` | `78.0` | pixels | Initial radius (matches the ring radius). |
+| `burst_radius_end` | `130.0` | pixels | Final radius. Burst expands from start → end over the duration. |
+| `burst_thickness` | `6.0` | pixels | Stroke width of the burst ring. |
+| `burst_green` | (0.55, 1.0, 0.65) | Color | Burst color on successful tack (TACK_GRACE). |
+| `burst_red` | (1.0, 0.55, 0.55) | Color | Burst color on failed tack (IRONS_STALLED). |
+
+### Verdict motion (paired with the burst, per §4b addendum)
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `swing_amplitude_degrees` | `22.0` | degrees | Peak angle of the sail-icon SWING on success. Half-sine over `burst_duration`. |
+| `shudder_amplitude_degrees` | `5.0` | degrees | Peak amplitude of the sail-icon SHUDDER on failure. |
+| `shudder_frequency` | `18.0` | Hz | Frequency of the shudder jitter (decays over the burst). |
+
+### Ambient wind tilt
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `wind_tilt_max_degrees` | `12.0` | degrees | Max sail-icon tilt when wind is fully perpendicular to ship heading. Sign convention: wind blowing toward ship's port tilts the icon clockwise (visually rightward), like a sail bulging leeward. |
+
+### Irons cone wedge (world-space) — [`irons_zone.gd`](irons_zone.gd)
+
+Translucent red wedge on the water, anchored to wind direction (not ship
+heading). Apex at ship position, opening upwind, span = `irons_cone_degrees`,
+length = `length_in_ship_lengths * ship_length`. Hidden when sails are fully
+furled. Drawn under the hull, above the waves.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `fill_color` | (0.95, 0.10, 0.10, 0.18) | Color | Fill color of the wedge. Alpha controls intensity (low = subtle; high = wall of red). |
+| `length_in_ship_lengths` | `2.0` | unitless | How far upwind the wedge extends, in ship-lengths. Scales automatically with `ship_length`. |
+| `arc_segments` | `16` | integer | Triangle segments along the curved far edge. 14–20 plenty for smoothness. |
+
+---
+
+### Irons screen overlay — [`hud_irons_overlay.gd`](hud_irons_overlay.gd)
+
+Full-screen ColorRect that fades in a red tint while the ship is in the
+irons cone (excluding TACK_GRACE). Pure visual cue.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `irons_color` | (0.85, 0.15, 0.15, 0.10) | Color | Target tint while in the cone. Alpha controls intensity. |
+| `clear_color` | (0, 0, 0, 0) | Color | Target when not in cone (fully transparent). |
+| `fade_rate` | `6.0` | per second | Blend speed toward target color. Higher = snappier fade-in / fade-out. |
 
 ---
 

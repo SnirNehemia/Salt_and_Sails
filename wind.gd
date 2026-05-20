@@ -56,12 +56,12 @@ extends Node2D
 # So at sails fully folded (0%) the impulse is the full `tack_impulse`,
 # and at sails fully raised (100%) it's `tack_impulse * min_factor`.
 # Default 0.7 ≈ 50% of max_speed when fully folded.
-@export var tack_impulse: float = 0.91
+@export var tack_impulse: float = 1.12
 
 # Minimum impulse factor at fully-raised sails. The impulse never drops
 # below this fraction of `tack_impulse`, so even a "lazy" tack with full
 # sails up gets some boost. Set to 0 to restore "no boost at full sails".
-@export_range(0.0, 1.0, 0.05) var tack_impulse_min_factor: float = 0.15
+@export_range(0.0, 1.0, 0.05) var tack_impulse_min_factor: float = 0.05
 
 
 # Unit-vector pointing in the direction the wind is blowing toward.

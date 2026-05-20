@@ -143,6 +143,62 @@ TackState enum + state machine. Behaviour delivered:
     the §4b power-management framing.
 A second physical sail remains deferred; not needed so far.
 
+## §4b addendum — Tack Indicator (M4.5 polish)
+
+Shared top-left HUD. Communicates BOTH continuous irons/wind state AND 
+discrete tack events. Two visual channels:
+
+- Countdown (continuous): ring filling around sail icon. Yellow during 
+  1.5s countdown, transitions to orange when window opens. Sail icon 
+  pulses during orange window.
+- Verdict (one-shot, ~0.4s): green burst + sail-icon swing on success; 
+  red burst + shudder on failure. Returns to idle after.
+- Ambient: sail icon tilts to show wind direction; background tints when 
+  ship enters irons cone (even when no tack is active).
+
+Every color cue paired with a motion/shape cue (pulse, swing, shudder) 
+for legibility and accessibility. Decision deferred to feel-test: 
+whether indicator should grow toward screen center during orange window 
+to demand attention, or stay corner-pinned.
+
+Status: SHIPPED (2026-05-20). Implemented in hud_sails.gd
+(ring + pulse + swing/shudder + ambient wind tilt) and
+hud_irons_overlay.gd (the full-screen red tint while in cone).
+Feel-test iteration: ring DRAINS clockwise during the orange
+window — when it hits empty, the tack fails. This proved more
+readable than a static full ring as a timing indicator.
+Decision on "grow toward screen center": not needed; corner-
+pinned indicator + draining ring + screen tint already commands
+sufficient attention.
+
+---
+
+## §4 / §4b addendum — Irons Cone Visualization (M4.5 polish)
+
+Render the 60° irons cone as a translucent red wedge on the water,
+anchored to wind direction (NOT ship heading), extending ~2 ship-lengths
+forward from the ship and fading at its edges.
+
+- Anchored to wind: the wedge stays put as the ship rotates, so players
+  internalize wind as the fixed reference frame.
+- Binary intensity: matches the physics (in-cone vs out-of-cone). No
+  gradient zones the model doesn't have.
+- Hidden when sails are at 0%: alignment is irrelevant when not under
+  sail; removing the wedge declutters the "preparing to tack" moment.
+- Coexists with the wind arrow from §4 (arrow = direction, wedge =
+  danger zone). Revisit whether to delete the arrow after feel-testing.
+
+Open: tune wedge length and fade for readability vs. clutter against
+hazards and treasure X on the same water.
+
+Status: SHIPPED (2026-05-20). Implemented in irons_zone.gd as a
+child of Ship that counter-rotates each frame to stay anchored to
+the wind in world space. Apex at ship.position, wedge opens in
+the -wind_direction. Polygon uses arc_segments=16 along the
+curved far edge. Length defaults to 2 * ship_length, alpha 0.18.
+Wind arrow retained — direction and danger zone read as
+complementary information channels.
+
 ---
 
 ## 5. Hazards
@@ -284,3 +340,66 @@ Camera shake on impact, screen feedback, simple SFX hooks, a title screen,
 - "Slingshot" variant (swing around anchor point on a tether) deferred — 
   requires stable inertia model first; revisit after M4 feel-testing.
 - Design question to resolve before building: precision tool vs. dynamic maneuver?
+
+### Phones-as-controllers + hidden information (major post-v1 direction)
+
+**The idea:** Replace the shared keyboard with players' phones as controllers. 
+The TV/monitor becomes a shared world view; each phone shows a station-specific 
+private view. Different stations get genuinely different interfaces:
+- Wheel: a heading dial + a private POV camera from the bow.
+- Sails: a rope-untangling minigame to raise/lower, a timed "throw" gesture 
+  for tacks.
+- Cabin/Map: the treasure map, only visible to whoever's in the cabin.
+- Future stations (cannons, repair, lookout) each get their own bespoke UI.
+
+**Why it's tempting:** Hidden information is the single strongest tool co-op 
+games have for forcing real communication. Right now both players see the 
+same screen, so a lot of coordination happens silently by both just *seeing* 
+the problem. Phones force the conversation: "I'm at the wheel, we're drifting 
+into irons, get to the sails." "Untangling rope, give me 5 seconds." This is 
+the *Keep Talking and Nobody Explodes* texture — and it would make the 
+station-swap loop dramatically more meaningful.
+
+It also unlocks per-station design depth that the keyboard constraint blocks: 
+no more cramming every station into "movement keys + interact." Each station 
+can have its own input grammar.
+
+**Why it's NOT v1:**
+- Turns a local game into a networked one (host + phone clients, lobby/pairing, 
+  reconnection, latency tuning). Foundation rewrite, not a feature.
+- Tack-timing windows measured in fractions of a second over a phone 
+  connection is a tuning problem we don't want to fight while the core 
+  sailing model is still being proven.
+- Each per-station minigame is its own design surface (balancing, readability, 
+  not-boring-on-replay). That's weeks per station.
+- Changes the couch experience: less *Lovers in a Dangerous Spacetime* 
+  shoulder-to-shoulder chaos, more *Jackbox* heads-down. Both are valid, but 
+  it's a different game, not a polish of this one.
+- v1 still hasn't shipped world, treasure loop, hazards, or damage. Adding 
+  this now means none of those get built.
+
+**The honest test for revisiting this:** if the keyboard version of the game 
+isn't fun once v1 is complete, phones won't save it — the sailing model is 
+either compelling or it isn't. If v1 *is* fun, phones become an interesting 
+evolution and we'll have learned enough about the game (which stations need 
+depth, where communication is already strong vs. weak, what the tack rhythm 
+actually feels like) to design the phone UIs from a position of knowledge 
+rather than speculation.
+
+**Preconditions for picking this back up:**
+1. v1 shipped and demonstrably fun at a couch with strangers.
+2. We can name at least 2 specific moments in v1 where "if only the other 
+   player couldn't see this, the game would be tenser" — i.e. concrete 
+   evidence that shared-screen is a *ceiling*, not just a constraint.
+3. Willingness to scope a v2 that is effectively a new project sharing the 
+   sailing physics, not an incremental update.
+
+**Smaller pieces we could steal earlier** (without committing to the full 
+phones architecture):
+- Station-specific HUDs on the shared screen (e.g. the map only renders when 
+  someone's in the cabin) — gets some hidden-information benefit at near-zero 
+  engineering cost. Could slot into M7 polish.
+- A "fog" or "viewport" effect tied to who's at which station — same idea, 
+  same channel.
+These are the cheap experiments that would tell us whether hidden info 
+actually makes this game better, before betting the farm on phones.
