@@ -168,7 +168,11 @@ func _is_walkable(world_pos: Vector2) -> bool:
 
 func _maybe_disembark() -> void:
 	# On-ship → ashore: if the player is on the bridge polygon AND the
-	# bridge is OPEN/LOCKED AND past the bridge midpoint, re-parent.
+	# bridge is LOCKED AND near the outer tip, re-parent.
+	# Threshold is 90% of bridge length — physically right next to the
+	# sand. The old midpoint threshold was wrong: it transitioned the
+	# player to ashore mode while they were still over water, where
+	# _is_walkable returns false in every direction → permanently stuck.
 	if _bridge == null or _ship == null:
 		return
 	if not _bridge_walkable():
@@ -176,10 +180,9 @@ func _maybe_disembark() -> void:
 	var local_pos: Vector2 = position  # local to Ship
 	if not _is_in_bridge_polygon(local_pos):
 		return
-	# Past midpoint = outer half. Threshold is bridge_inner_y + length/2.
 	if "_length" in _bridge and "bridge_inner_y" in _bridge:
-		var midpoint_y: float = _bridge.bridge_inner_y + _bridge._length * 0.5
-		if local_pos.y > midpoint_y:
+		var outer_y: float = _bridge.bridge_inner_y + _bridge._length * 0.9
+		if local_pos.y > outer_y:
 			_reparent_to_main()
 
 

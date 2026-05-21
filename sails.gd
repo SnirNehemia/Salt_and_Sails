@@ -15,10 +15,10 @@ signal tack_thrown(player: Node)
 @export var step: float = 0.25
 
 # How fast actual sail_level chases the commanded target.
-# Units are sail-level-units per second. response_rate = 0.4 → going from
-# fully furled (0) to fully raised (1) takes 2.5 seconds; a single 10% tap
-# resolves in ~0.25 seconds. Lower this to make sails feel sluggish.
-@export var response_rate: float = 0.2
+# Units are sail-level-units per second. response_rate = 0.8 → going from
+# fully furled (0) to fully raised (1) takes 1.25 seconds; a single 10% tap
+# resolves in ~0.125 seconds. Lower this to make sails feel sluggish.
+@export var response_rate: float = 0.8
 
 # Current physical position of the sails — what the ship and HUD read.
 var sail_level: float = 0.0

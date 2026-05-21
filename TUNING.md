@@ -35,12 +35,26 @@ pixel-aware. Everything else describes the boat's character.
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
-| `max_turn_rate` | `1.0` | rad / sec | Max rotation speed when the wheel is fully held at top sailing speed. Combined with `max_speed`, sets minimum turn radius: `radius_in_lengths ≈ max_speed / max_turn_rate` (= 1.4 ship-lengths today). |
+| `max_turn_rate` | `0.5` | rad / sec | Max rotation speed when the wheel is fully held at top sailing speed. **Cut from 1.0 → 0.5 across M5.6.1/M5.6.2** to make the anchor slingshot the dominant cornering tool. Combined with `max_speed`, sets minimum turn radius: `radius_in_lengths ≈ max_speed / max_turn_rate` (= 2.8 ship-lengths today). With `deep_water_turn_multiplier = 0.7`, deep-water effective = 0.35 rad/s. |
 | `turn_accel` | `1.5` | rad / sec² | How quickly the wheel reaches its target turn rate when held. Divided by mass at runtime. Low = sluggish wind-up before the ship really starts turning. |
 | `angular_drag` | `3.0` | per second | How fast angular velocity decays when the wheel is released. Higher = wheel re-centers snappily. |
 | `turn_scale_at_zero_speed` | `0.2` | unitless | Turn rate multiplier at full stop. At max speed it's `1.0`. **This is the tension knob: a stalled ship near rocks barely turns.** |
 | `deep_water_speed_multiplier` | `1.2` | unitless | When the ship's center is over deep water, both `max_speed` and `thrust` are multiplied by this. Open ocean = faster. Set to `1.0` to disable. |
 | `deep_water_turn_multiplier` | `0.7` | unitless | When in deep water, `max_turn_rate` is multiplied by this. < 1.0 = wider turn circles offshore, reinforcing "open-ocean = committed long sweeps". |
+
+### Hull banking (M5.6.1)
+
+Visual-only lean of the `HullVisual` subnode during a taut anchor swing.
+Spider-Man PS4-style "body lean into the turn." Magnitude scales with
+centripetal force (`v² / r`), saturating at `bank_max_radians`. Stations,
+players, anchor, bridge are unaffected (they're parented to `Ship`, not
+`HullVisual`).
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `bank_max_radians` | `0.26` | rad (~15°) | Peak hull tilt at saturation. |
+| `bank_rate` | `4.0` | rad / sec | How fast bank chases its target. Higher = snappier lean. |
+| `bank_ref_centripetal` | `80.0` | (px/sec)² / px | Centripetal value at which the bank saturates at its max. Lower = leans hard at low speed; higher = only fast swings lean. |
 
 ---
 
@@ -57,7 +71,7 @@ bridge → disembark → re-board → stow bridge → raise sails.
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
 | `step` | `0.25` | sail-level units | How much each up/down tap changes the **commanded** sail level. Step `0.25` = 5 settings (0/25/50/75/100). Smaller = finer control. |
-| `response_rate` | `0.2` | sail-level / sec | How fast the actual sail position chases the commanded target. `0.2` means going from fully furled to fully raised takes 5 seconds; a single 25% tap resolves in 1.25 sec. Lower = sluggish, mechanically heavy sails. |
+| `response_rate` | `0.8` | sail-level / sec | How fast the actual sail position chases the commanded target. `0.8` means going from fully furled to fully raised takes 1.25 seconds; a single 25% tap resolves in ~0.3 sec. Lower = sluggish, mechanically heavy sails. |
 
 ---
 
@@ -318,6 +332,10 @@ IN the cabin, not what you press once there.
 While one player is in the cabin, the other handles BOTH wheel and
 sails alone. Cabin is a decision, not a free action.
 
+**Cabin controls (updated):**
+- `A` or `D` — toggle between treasure-map fragment and world-map view.
+- `Q` / `/` (tack key) — toggle greyscale mode. State **persists** across cabin visits — use it as a "collected" marker.
+
 The Cabin has no script-level tunables of its own; visuals are
 configured in [`cabin.tscn`](cabin.tscn).
 
@@ -352,6 +370,123 @@ then stow the bridge before sailing again.
 
 ---
 
+## Anchor (M5.6) — [`anchor.gd`](anchor.gd)
+
+Tethered maneuver tool. Deployed from the Wheel station:
+- **Sail gate:** the anchor gesture is only available when sails are
+  below `bite_sail_threshold`. Above that, holding S does nothing — no
+  ghost appears. (Forces a clean "fold sails first" commitment; no
+  ambiguous "drag" state.)
+- **Hold `_down` (S / ↓)** → enters AIMING; ghost anchor appears at
+  full `drop_distance` behind the stern. `_left/_right` (A/D or ←/→)
+  shifts the aim angle within `±aim_arc_degrees`. Steering is
+  **suppressed** during AIMING.
+- **Release `_down`** → drops the anchor at the aim point. Because
+  `drop_distance == rope_length`, the rope is taut on the very next
+  physics frame — the slingshot starts immediately.
+- **Press `_up` (W / ↑)** → mid-AIMING cancels (no drop); when
+  DEPLOYED, kicks off the RAISING animation (anchor lerps back to the
+  ship over `raise_duration`, then STOWED).
+
+While **DEPLOYED_BITTEN**, the rope is a one-sided **damped spring**
+(M5.6.2 — was a hard distance constraint pre-M5.6.2) at radius
+`rope_length` around the anchor's world position:
+- Ship can move freely INSIDE the circle (rope slack).
+- When the ship moves outside, a spring (`rope_stiffness`) pulls
+  inward and a **progressive damper** bleeds outward radial velocity.
+  The damper scales from `rope_damping` at zero stretch up to
+  `rope_hard_damp` at `rope_max_stretch` — so large fast stretches are
+  caught without position teleportation (which caused discrete "bumps").
+  The ship can briefly stretch the rope — that small "give" is the
+  spring's tactile feedback.
+- Slightly under-critical damping at low stretch → one tiny visible
+  bounce on brakes; hard stretches at high speed are absorbed cleanly.
+- Tangential velocity is preserved → slingshot arc.
+- **Natural rotation:** while the rope is taut AND the player isn't
+  actively steering, the hull lerps toward facing its velocity
+  direction at `swing_align_rate` — the bow tracks the swing arc.
+  Manual A/D at the wheel overrides this instantly.
+- Raising sails mid-swing adds thrust along heading → the constraint
+  absorbs the radial portion and keeps the tangential → faster orbit.
+
+The brake (parking) behavior is the degenerate case of the same code:
+drop with near-zero tangential velocity → ship coasts radially into
+the rope and stops.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `rope_length` | `150.0` | px | Taut-rope radius (~1× ship_length). The slingshot circle. |
+| `drop_distance` | `120.0` | px | How far behind the ship the anchor positions during AIMING / drop. **80% of `rope_length`**, leaving 30 px of slack at drop. The ship drifts this distance before the rope catches — softens the brake catch and reads as "rope flying out" on slingshots. Set equal to `rope_length` to restore instant-taut behavior. |
+| `aim_arc_degrees` | `90.0` | deg | Max ± aim offset from directly-behind-stern. 90° = full perpendicular deployment to either side. |
+| `aim_turn_rate` | `90.0` | deg / sec | How fast A/D sweeps the aim angle while AIMING. |
+| `bite_sail_threshold` | `0.76` | unitless, 0..1 | Sails must be below this for the anchor gesture to be available at all. |
+| `raise_duration` | `0.4` | sec | Length of the W-press raise animation (anchor lerps to ship). |
+| `swing_align_rate` | `4.0` | per sec | How fast the hull lerps toward the **tangential** velocity direction during a taut swing (no manual steering). Lowered from 10 for a heavier, ship-like pivot instead of a pirouette. |
+| `swing_align_min_speed` | `5.0` | px / sec | Auto-alignment is suppressed below this speed (so a parked ship doesn't slowly spin). |
+| `whip_accel` | `35.0` | px / sec² | **M5.6.1.** Base tangential acceleration applied during a taut swing — the "fake gravity" that makes the swing build speed. Halved from 80 for a heavier feel. |
+| `whip_ref_speed` | `100.0` | px / sec | Tangential speed at which the whip scale is exactly 1.0× (linear ramp below, saturates at `whip_max_scale`). |
+| `whip_max_scale` | `1.5` | unitless | Cap on the speed-dependent whip multiplier. Lowered from 2.5 so the orbit doesn't feel frantic. |
+| `whip_min_speed` | `10.0` | px / sec | Below this tangential speed, no whip is applied (prevents jitter when the anchor first bites near standstill). |
+| `bite_impulse_speed` | `30.0` | px / sec | **M5.6.1.** Tangential kick added to ship velocity the instant the rope catches. The "yoink" snap. Halved from 60 for a heavier feel. |
+| `bite_impulse_min_speed` | `20.0` | px / sec | Below this tangential speed at drop, no bite impulse (so parking gets no free boost). |
+| `rope_stiffness` | `100.0` | per sec² | **M5.6.2.** Spring constant on the rope. Decel from spring = `stretch * rope_stiffness`. Higher = less give, harder catch. Lower = looser, bouncier feel. |
+| `rope_damping` | `8.0` | per sec | Damping at zero stretch (light end of the progressive range). ≈ 0.4× critical → 2–3 visible bounces on gentle brakes. |
+| `rope_hard_damp` | `300.0` | per sec | Damping at full stretch (`rope_max_stretch`). Aggressively absorbs outward radial velocity when the rope is heavily stretched — prevents the discrete "bump" a position snap would cause. Raise if bumps return at max speed; lower if the rope feels wall-like at long stretches. |
+| `rope_max_stretch` | `50.0` | px | Stretch at which damping reaches `rope_hard_damp`. Also the reference point for the linear damping ramp. No position snap — only velocity modification — so land-collision in `ship.gd` stays authoritative. |
+| `anchor_color` | near-black (α=1.0) | Color | Deployed anchor square color. |
+| `ghost_color` | near-black (α=0.4) | Color | AIMING ghost color. |
+| `rope_color` | dark brown (α=0.9) | Color | Rope line color. |
+| `rope_thickness` | `2.0` | px | Rope stroke width. |
+| `anchor_size` | `12.0` | px | Side length of the square anchor visual. |
+
+**Tuning playbook:**
+- *Slingshot is too lossy* (>30% speed loss to complete a 90° turn) →
+  raise `rope_length` first (longer arc preserves momentum). Only touch
+  `forward_drag` / `lateral_drag` in [`ship.gd`](ship.gd) if those are
+  out-of-band for normal sailing.
+- *Slingshot is too easy / cheesy* → lower `rope_length` (tighter
+  circle is harder to position) or raise `bite_sail_threshold` (forces
+  more sail-fold commitment).
+- *Hull doesn't track the swing arc* → raise `swing_align_rate`.
+  *Hull spins on its own when parked* → raise `swing_align_min_speed`.
+  *Auto-rotation fights manual steering* → it shouldn't (manual wins
+  whenever `|steering| > 0.01`); if it does, check that the wheel is
+  actually claimed and `steering` is propagating.
+
+**Swing-feel playbook (M5.6.1):**
+- *Swing feels flat / decays too fast* → raise `whip_accel` first, then
+  `whip_max_scale`. The pendulum acceleration is the load-bearing piece.
+- *Swing accelerates indefinitely / orbits saturate at max_speed* →
+  lower `whip_max_scale` (cap on the scale) or `whip_accel` (the base).
+  The whip pushes harder the faster you go; if there's no balance with
+  drag, it'll runaway.
+- *Bite kick is jarring* → lower `bite_impulse_speed`. Set it equal to
+  zero to disable entirely if it never reads right.
+- *Bite kick fires when parking* → raise `bite_impulse_min_speed`.
+- *Hull banks the wrong way* → flip the sign on `bank_target` in
+  [`ship.gd`](ship.gd) `_update_hull_bank` (drop the leading minus).
+- *Bank reads too subtly / too aggressively* → tune `bank_max_radians`
+  for the cap and `bank_ref_centripetal` for the knee (lower knee =
+  leans hard sooner).
+- *Camera swing-out feels too zoomy* → lower `swing_zoom_padding` in
+  [`framing_camera.gd`](framing_camera.gd). To kill the lead effect,
+  lower `swing_lead_distance`.
+- *Rope feels too "wall-like" on brakes* → lower `rope_stiffness`
+  (allows more stretch before the spring fully resists). Pair with a
+  proportional drop in `rope_damping` (target ratio ~0.75 of critical:
+  `rope_damping ≈ 1.5 * sqrt(rope_stiffness)`).
+- *Rope bounces visibly multiple times* → raise `rope_damping` toward
+  critical (`2 * sqrt(rope_stiffness)`).
+- *Discrete bumps / "toy jumping" during full-speed slingshot* → raise
+  `rope_hard_damp` (makes the high-stretch end absorb faster). If
+  bumps persist, also lower `rope_max_stretch` (moves the hard-damp
+  knee closer to rope_length so the progressive ramp kicks in sooner).
+- *Ship tunnels through the rope or stretches wildly* → raise
+  `rope_stiffness`, then raise `rope_hard_damp`. Without a position
+  snap, stiffness + hard damping are the only limits on stretch.
+
+---
+
 ## Framing Camera (M5.5) — [`framing_camera.gd`](framing_camera.gd)
 
 Top-level Camera2D in [`main.tscn`](main.tscn). Frames the Ship plus
@@ -366,6 +501,9 @@ and zoom both lerp toward target each frame.
 | `max_zoom` | `1.5` | unitless | Most zoomed in. Caps how close the camera gets when everyone is bunched together. |
 | `padding_px` | `240.0` | px | Minimum gap between any tracked entity and the viewport edge. |
 | `smooth_rate` | `5.0` | per sec | How fast position and zoom chase the target. Higher = snappier. |
+| `swing_lead_distance` | `80.0` | px | **M5.6.1.** Max camera offset toward the ship's velocity vector while the anchor is biting. Lets the camera "look ahead" into the swing arc. Suppressed when any player is ashore (to avoid shoving them off-screen). |
+| `swing_lead_ref_speed` | `150.0` | px / sec | Tangential speed at which the lead offset saturates. |
+| `swing_zoom_padding` | `120.0` | px | Extra padding added to the bbox during a taut swing → camera pulls back, selling the speed sensation. |
 
 ---
 
@@ -391,7 +529,7 @@ the panel with letterboxing.
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
-| `panel_size_fraction` | `0.9` | unitless, 0..1 | Square side as a fraction of viewport height. |
+| `panel_size_fraction` | `0.225` | unitless, 0..1 | Square side as a fraction of viewport height. `0.225` ≈ 1/4 of the original `0.9`. Panel sits in the bottom-left corner. |
 | `panel_margin` | `24.0` | pixels | Right/top/bottom inset. |
 | `bg_color` | dark parchment (α=0.9) | Color | Backing color. |
 | `border_color` | warm tan | Color | Panel frame. |
@@ -436,6 +574,12 @@ Not script-level tunables, but worth knowing where the keys live. Edit via
 | **Direction keys** | `<prefix>_up/down/left/right` | W / A / S / D | ↑ / ← / ↓ / → | Walking; wheel steering; (formerly) cabin scroll |
 | **Interaction key** | `<prefix>_interact` | E | Enter | Claim / release any station |
 | **Action key** | `<prefix>_tack` | Q | / | Sails: throw a tack. Wheel: drop / retract the bridge (M5.5). Cabin: toggle treasure map ↔ world map. Ashore: hold to dig (M5.5). |
+
+**Wheel-station overloads (M5.6):** at the Wheel, the Direction keys
+have extra meanings beyond steering:
+- `_down` (S / ↓) — **hold** to aim the anchor (steering is suppressed
+  during AIMING; A/D becomes aim-shift). Release to drop.
+- `_up` (W / ↑) — cancel a mid-aim, or raise a deployed anchor.
 
 > The "action key" name (`_tack` internally) reflects its origin as the
 > tack-throw key. Its meaning is station-context-dependent: the same key

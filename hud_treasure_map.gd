@@ -1,20 +1,19 @@
 extends Control
-# Square map panel on the right side. Slides in when the Cabin is
-# occupied, slides out when released. Shows EITHER the hand-painted
+# Square map panel in the bottom-left corner. Slides in when the Cabin
+# is occupied, slides out when released. Shows EITHER the hand-painted
 # treasure-map fragment OR the full world texture — toggled by the
 # cabin player's tack key. Both textures auto-fit into the panel with
 # integer pixel zoom so they stay crisp at any resolution.
 #
 # Layout: a square whose side = `panel_size_fraction * viewport_height`,
-# anchored to the right edge with `panel_margin` of inset. Any fragment
-# resolution paints fine; for chunky pixels prefer 32–128 px on the
-# long side, for finer detail go higher.
+# anchored to the bottom-left corner with `panel_margin` of inset.
+# Sized to 0.225 (≈ 1/4 of the old 0.9) so it sits as a compact
+# reference panel rather than dominating the screen.
 
-# Square side as a fraction of viewport HEIGHT (so the panel never
-# overshoots the screen vertically).
-@export var panel_size_fraction: float = 0.9
+# Square side as a fraction of viewport HEIGHT.
+@export var panel_size_fraction: float = 0.225
 
-# Inset on the right + top/bottom edges (px).
+# Inset from the bottom-left corner (px).
 @export var panel_margin: float = 24.0
 
 # Parchment-y backing.
@@ -61,7 +60,7 @@ func _draw() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	var side: float = clampf(vp.y * panel_size_fraction, 64.0, vp.y - panel_margin * 2.0)
 	var panel: Rect2 = Rect2(
-		Vector2(vp.x - side - panel_margin, (vp.y - side) * 0.5),
+		Vector2(panel_margin, vp.y - side - panel_margin),
 		Vector2(side, side)
 	)
 
@@ -85,17 +84,27 @@ func _draw() -> void:
 		panel.size - Vector2(pad, pad) * 2.0
 	)
 
+	var greyscale: bool
+	if showing_world:
+		greyscale = (_cabin != null and "is_world_greyscale" in _cabin and _cabin.is_world_greyscale)
+	else:
+		greyscale = (_cabin != null and "is_treasure_greyscale" in _cabin and _cabin.is_treasure_greyscale)
+
 	# Header label so the player always knows which view is active.
-	_draw_header(panel, "WORLD MAP" if showing_world else "TREASURE MAP")
+	# "(GREY)" suffix reminds the player they've toggled the grey state.
+	var header: String = "WORLD MAP" if showing_world else "TREASURE MAP"
+	if greyscale:
+		header += " (GREY)"
+	_draw_header(panel, header)
 
 	if tex == null:
 		_draw_placeholder(inner, "NO MAP" if not showing_world else "NO WORLD")
 		return
 
-	_draw_fit(tex, inner)
+	_draw_fit(tex, inner, greyscale)
 
 
-func _draw_fit(tex: Texture2D, area: Rect2) -> void:
+func _draw_fit(tex: Texture2D, area: Rect2, greyscale: bool) -> void:
 	# Largest integer zoom that still lets the whole texture fit in `area`.
 	# Integer zoom keeps pixel-art crisp; auto-fit means any source size works.
 	var tex_size: Vector2 = tex.get_size()
@@ -104,19 +113,25 @@ func _draw_fit(tex: Texture2D, area: Rect2) -> void:
 	var zoom_x: float = area.size.x / tex_size.x
 	var zoom_y: float = area.size.y / tex_size.y
 	var zoom: int = int(floorf(minf(zoom_x, zoom_y)))
+	var dst_rect: Rect2
 	if zoom < 1:
 		# Texture is bigger than the panel in at least one axis — fall back
 		# to a non-integer scale so we still show the whole thing.
 		var dst_size: Vector2 = tex_size * minf(zoom_x, zoom_y)
 		var dst_origin: Vector2 = area.position + (area.size - dst_size) * 0.5
-		var c: Color = Color(1, 1, 1, _alpha)
-		draw_texture_rect_region(tex, Rect2(dst_origin, dst_size), Rect2(Vector2.ZERO, tex_size), c)
-		return
+		dst_rect = Rect2(dst_origin, dst_size)
+	else:
+		var dst: Vector2 = tex_size * float(zoom)
+		dst_rect = Rect2(area.position + (area.size - dst) * 0.5, dst)
 
-	var dst: Vector2 = tex_size * float(zoom)
-	var origin: Vector2 = area.position + (area.size - dst) * 0.5
-	var tint: Color = Color(1, 1, 1, _alpha)
-	draw_texture_rect_region(tex, Rect2(origin, dst), Rect2(Vector2.ZERO, tex_size), tint)
+	draw_texture_rect_region(tex, dst_rect, Rect2(Vector2.ZERO, tex_size), Color(1, 1, 1, _alpha))
+
+	# Greyscale overlay: a semi-transparent grey rect washes out the map
+	# colours, giving a clear "done / collected" visual without shaders.
+	# (Not photographic greyscale — that requires a shader pass. For
+	# placeholder purposes this is sufficient and obvious.)
+	if greyscale:
+		draw_rect(dst_rect, Color(0.55, 0.52, 0.48, 0.72 * _alpha), true)
 
 
 func _draw_header(panel: Rect2, text: String) -> void:

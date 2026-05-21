@@ -1,4 +1,4 @@
-[gd_scene load_steps=8 format=3 uid="uid://ship"]
+[gd_scene load_steps=9 format=3 uid="uid://ship"]
 
 [ext_resource type="Script" path="res://ship.gd" id="1_ship"]
 [ext_resource type="PackedScene" uid="uid://player" path="res://player.tscn" id="2_player"]
@@ -7,6 +7,7 @@
 [ext_resource type="Script" path="res://irons_zone.gd" id="5_irons_zone"]
 [ext_resource type="PackedScene" uid="uid://cabin" path="res://cabin.tscn" id="6_cabin"]
 [ext_resource type="PackedScene" uid="uid://bridge" path="res://bridge.tscn" id="7_bridge"]
+[ext_resource type="PackedScene" uid="uid://anchor" path="res://anchor.tscn" id="8_anchor"]
 
 [node name="Ship" type="Node2D"]
 script = ExtResource("1_ship")
@@ -16,11 +17,13 @@ script = ExtResource("1_ship")
 [node name="IronsZone" type="Node2D" parent="."]
 script = ExtResource("5_irons_zone")
 
-[node name="Hull" type="Polygon2D" parent="."]
+[node name="HullVisual" type="Node2D" parent="."]
+
+[node name="Hull" type="Polygon2D" parent="HullVisual"]
 color = Color(0.55, 0.36, 0.2, 1)
 polygon = PackedVector2Array(86, 0, 46, -38, -52, -38, -64, 0, -52, 38, 46, 38)
 
-[node name="Bow" type="Polygon2D" parent="."]
+[node name="Bow" type="Polygon2D" parent="HullVisual"]
 color = Color(0.75, 0.55, 0.3, 1)
 polygon = PackedVector2Array(86, 0, 51, -27, 51, 27)
 
@@ -32,6 +35,8 @@ position = Vector2(30, 0)
 
 [node name="Cabin" parent="." instance=ExtResource("6_cabin")]
 position = Vector2(-50, 20)
+
+[node name="Anchor" parent="." instance=ExtResource("8_anchor")]
 
 [node name="P1" parent="." instance=ExtResource("2_player")]
 position = Vector2(-15, -15)

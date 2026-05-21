@@ -364,6 +364,76 @@ Feel targets to watch in playtest:
 - **Open question resolved:** ship freezes while bridge is LOCKED (simplest,
   predictable). Anchor mechanic deferred to M5.6.
 
+**M5.6 — Anchor: tethered maneuver (slingshot + brake)**
+
+The anchor's primary purpose is the slingshot — a tight pivot maneuver
+that conserves speed while changing heading, useful for navigating
+tight passages now and (post-v1) for positioning broadsides during
+combat. Braking and precision-docking fall out of the same physics as
+the degenerate case (zero tangential velocity at drop).
+
+Gesture (P1 wheel example; P2 mirrored on arrows):
+- Hold **S**: a translucent anchor marker appears off the ship's stern.
+- **A / D** while holding S: aim the anchor left/right of the stern.
+- Release **S**: anchor drops. A rope unrolls to a fixed length.
+- Press **W**: raise the anchor (rope rewinds, anchor stows).
+
+Behavior (as shipped):
+- Anchor gesture is only available when sail level is below 76%
+  (`bite_sail_threshold`). Above that, holding S does nothing — no drag
+  state, just silently unavailable. Forces "DROP SAILS!" calls.
+- The tack / irons state machine is suppressed while the anchor is
+  deployed, freeing the sails player to raise/fold without penalty.
+- Once bitten, the rope is a **one-sided damped spring** (not a hard
+  constraint): ship can stretch the rope slightly, spring pulls back.
+  Progressive damper — gentle at low stretch, aggressive at full stretch
+  — absorbs large impulses without position-snapping. Tactile "give."
+- Anchor drops at 80% of rope length (slack start): the ship drifts
+  ~30 px before the rope catches, softening brakes and reading as
+  "rope flying out" on slingshots.
+- Tangential whip: fake pendulum acceleration along the current arc
+  tangent, speed-scaled, so swings build energy rather than bleeding it.
+- Rope-bite impulse: tangential kick the instant the rope catches ("yoink").
+- This means: drop with forward speed → ship arcs around the anchor.
+  Drop while nearly stopped → ship simply parks within rope length.
+  Same code, both behaviors.
+- Rope length: fixed at ~1× ship-length. Variable rope deferred.
+- Aim arc: ±90° from directly behind the stern (perpendicular either side).
+- Camera zooms out and leads along the arc while deployed.
+- Hull visual banks inward toward the anchor (proportional to centripetal).
+- Baseline turn rate cut to 0.5 rad/s (deep water 0.35) — anchor is the
+  primary cornering tool; manual steering for fine adjustments only.
+
+Tuning target (write this down before iterating):
+A good slingshot lets the ship change heading by 90°+ in roughly one
+ship-length of space while losing < ~30% of its incoming speed. If we
+can hit this, the maneuver will work both for tight navigation and
+(post-v1) for repositioning broadsides under fire. If we can't, the
+mechanic isn't earning its place and we should reconsider.
+
+Feel targets to watch:
+- Does the slingshot feel like a *decision* (when to drop, where to
+  aim, when to raise) or a button I press because it's there?
+- Does the "drop sails → drop anchor → swing → raise sails on new
+  heading" rhythm feel cooperative, or does the steerer call all the
+  shots while the sail handler just executes?
+- Does braking-as-degenerate-slingshot feel natural for docking, or
+  do players want an explicit "stop" mode?
+- Sail handler: are they making interesting power decisions
+  *between* anchor calls, or just waiting for the next "DROP!"?
+
+NOT in M5.6:
+- Variable rope length (gated on slingshot working at all).
+- Anchor damage / rope breaking.
+- Anchor as a separate station.
+- Any combat-related tuning — note the use case, don't build for it.
+
+POST-v1 NOTE:
+The slingshot's combat job is repositioning broadsides — letting the
+steerer present a clear shot for a gunner while under threat. When
+combat arrives, expect a tuning pass on the slingshot against this
+specific use case. Do not over-fit to it now.
+
 **M6 — Hazards & damage (slight revision)**
 As originally specified, but reef-water is now a TERRAIN TYPE loaded from
 the PNG (purple-tinted), not a placed hazard entity. Rocks remain placed
@@ -547,3 +617,33 @@ re-scaling the world means re-tuning M1/M4 values.
   errors in coastline/island shape).
 - The X is drawn directly into the fragment image — no special data layer
   in M5.
+
+### Player count expansion (related to phones-as-controllers direction)
+
+v1 is firmly 2 players. v2+ may expand to 3-4 players via phones or
+cheap BT/USB controllers. This is intentionally NOT designed for now —
+future-proofing v1 mechanics for higher player counts is a tax we
+shouldn't pay until we know what the extra players actually do.
+
+However, it's worth tracking which v1 mechanics have a "natural home"
+for additional players, so when expansion is on the table we have a
+map of where extra hands plug in. Current inventory:
+
+- **Wheel / sails / cabin:** saturated at 2 players. A 3rd player
+  here is a runner/messenger. Not a strong role.
+- **Anchor (M5.6):** natural home for a dedicated anchor operator
+  once combat introduces broadside-positioning use case.
+- **Cannons (post-v1):** obvious multi-player station(s). Multiple
+  guns → multiple gunners.
+- **Lookout (post-v1, new):** a player whose job is to SEE — call out
+  hazards, reefs, enemy ships. The role most enhanced by phones-as-
+  controllers (private view forces verbal callouts). Not yet
+  specified anywhere; add to the design when player expansion is
+  seriously on the table.
+- **Repair / leak patching (post-v1, already in §11):** scales
+  naturally with player count.
+
+Decision principle for v1 milestones: design for 2 players. Don't
+add hooks, abstractions, or "scaling room" for higher counts. When
+expansion happens, mechanics will be redesigned with knowledge we
+don't have yet.

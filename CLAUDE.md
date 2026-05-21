@@ -42,7 +42,7 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M5.5 — Disembark via Bridge + On-Land Dig (see PIRATE_GAME_DESIGN.md §9).
+**Current milestone:** M5.6 — Anchor: tethered maneuver (slingshot + brake) (see PIRATE_GAME_DESIGN.md §9).
 
 ---
 
@@ -113,4 +113,4 @@ do not rush them.
 
 ## TODO (later milestones — do not act on these)
 
-- **Anchor station** (consider for M3 or M4): a fourth station where dropping the anchor pivots the ship around it (slingshot turns) and lets wind drift the ship sideways. Most interesting once wind exists, so revisit at M3/M4.
+- *(empty — anchor moved into M5.6 active work)*
