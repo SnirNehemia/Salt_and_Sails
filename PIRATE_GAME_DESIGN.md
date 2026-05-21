@@ -249,9 +249,11 @@ between spawn and treasure. Procedural generation is out of scope for v1.
 - Cannons, loading, firing.
 - Enemy / cargo ships, boarding, looting.
 - Storms, day/night, weather changes.
-- Procedural world / multiple islands.
+- Procedural generation. (Note: deterministic loading of a hand-painted PNG
+  world map is NOT procgen — it's authored content in a different format.)
 - Real pixel art and sound.
 - Online multiplayer.
+
 
 Resist scope creep. Get the sailing feel *fun first*.
 
@@ -292,14 +294,75 @@ Irons cone + two-phase tack timing (yellow countdown → orange window
 impulse on success creates the "drop sails to pivot, raise after"
 power-management loop. Second physical sail remains deferred.
 
-**M5 — World, map & treasure**
-A larger sea world with a camera that follows the ship. Place 1 treasure X at
-world coords. A toggleable map overlay showing ship + X. A dig action that works
-only when slow and on-target. Collecting it triggers a victory screen.
+**M5 — World, cabin, and one treasure (SHIPPED)**
+The biggest milestone yet. Three new things land together because they only
+make sense as a set.
 
-**M6 — Hazards & damage**
-Add rocks, reefs, whirlpools. Add hull HP, collision damage, game-over screen.
-Place hazards to create one tense pinch point on the route to the treasure.
+- **World loaded from a hand-painted PNG.** A `WorldMap` script reads a PNG
+  and generates the world: each pixel color = one terrain type (deep water,
+  shallow water, sand, grass, forest, reef-water). Color palette defined as
+  constants in code, one source of truth. Loader is its own script,
+  separate from gameplay. Camera follows the ship across the full world.
+- **Cabin station.** A third deck station. When a player interacts, a
+  treasure map UI appears on the right side of the shared screen. While
+  occupying the cabin, that player's direction keys scroll the map
+  (not the character). Leaving the cabin closes the map.
+  - Cabin occupancy has a real cost: the other player handles BOTH wheel
+    and sails alone. This is intentional — going to the cabin is a
+    decision, not a free action.
+  - All three stations now exist with two players: someone is always
+    either running or doing two jobs. Watch for whether this feels like
+    productive tension or punishing chaos in playtest.
+- **One treasure map, one X, one island.** Start small.
+  - The map is a separate hand-drawn PNG — a "fragment" of the true world,
+    intentionally imperfect. M5 supports "stained" fragments (just paint
+    brown blobs on top in the image editor). "Ripped" (transparent edges)
+    and "inaccurate" (deliberately wrong details) come for free in the
+    renderer — they're content choices, not code changes.
+  - The X is hand-drawn on the map fragment in roughly the right spot.
+    The puzzle is partly *which* island, not just where on it.
+- **Coastal dig.** Ship pulls up near the X; a player at the dig action
+  (deck position TBD) collects the treasure when the ship is slow and
+  close enough. No disembarking yet.
+- **Victory screen** on collect.
+
+NOT in M5: disembarking, walking on islands, multiple maps, multiple
+treasures, multiple islands as required navigation puzzle, ripped/inaccurate
+map fragments as a featured mechanic.
+
+> **Shipped:** `world_map.gd` (PNG loader, exact-color palette, spawn +
+> treasure markers), `cabin.gd` (map panel; Q toggles fragment ↔ world
+> view), `dig_station.gd` (hold Q to dig; green zone circle; hold-to-fill
+> bar), `hud_victory.gd` (overlay + tree pause + any-key restart). Irons
+> arc gained a radial fade. Key-role terminology (Direction / Interaction /
+> Action keys) documented in TUNING.md.
+
+Feel targets to watch in playtest:
+- Does the cabin player periodically *return* to re-check the map as new
+  terrain comes into view, or do they read it once and leave?
+- Does the steerer feel informed by the cabin player's callouts, or are
+  they sailing blind?
+- Is the 3-stations / 2-players asymmetry creating communication or just
+  frustration?
+
+**M5.5 — Disembark & explore (was: ambitious version of M5)**
+Once M5 proves the cabin + map + coastal-dig loop is fun:
+- **Docking:** the steerer's special action (Q / `/`, same key as tacking —
+  station context disambiguates) docks the ship when next to a quay/beach.
+  Ship comes to rest, a bridge extends.
+- **Off-ship player physics:** characters can cross the bridge onto land
+  and walk around the island. Camera handles split positions (single
+  framing camera, not split-screen — revisit if it doesn't work).
+- **On-island dig:** the dig action now happens where the X actually is,
+  on land, not from the ship.
+- **Open question for M5.5 design:** what does the ship do while everyone's
+  ashore? (Stay put? Drift with wind? Need an anchor first?) Decide before
+  building.
+
+**M6 — Hazards & damage (slight revision)**
+As originally specified, but reef-water is now a TERRAIN TYPE loaded from
+the PNG (purple-tinted), not a placed hazard entity. Rocks remain placed
+entities (or could be a terrain type too — TBD during M6 design).
 
 **M7 — Juice & polish pass**
 Camera shake on impact, screen feedback, simple SFX hooks, a title screen,
@@ -332,6 +395,34 @@ Camera shake on impact, screen feedback, simple SFX hooks, a title screen,
 - Wind: constant, or slowly rotating to add variety? v1 = constant.
 - One big shared HP bar, or localized leaks players must patch? Localized leaks
   is a great future co-op mechanic — defer to post-v1.
+
+### §11 update — Maneuver mechanic (decision deferred to post-M5 playtest)
+
+Considered two options for a "sharp turn" maneuver:
+
+- **Fast sail-fold pivot:** REJECTED. Either does nothing useful (folded
+  sails = no thrust = wheel doesn't turn at low speed) or, if turn rate
+  is decoupled from speed when folded, it collapses the wheel/sail
+  dependency the §4 sailing model is built on. Also overloads the
+  meaning of "sails down," which §4b already uses for tack setup.
+
+- **Anchor slingshot:** PROMISING but deferred. Creates a genuine 4th
+  station (4 jobs, 2 players → always someone running), forces a 3-way
+  callout, and is wind-dependent in the right way — it's a wind-aware
+  maneuver, not a context-free panic button. Could also be a high-skill
+  recovery from a botched tack.
+
+  Risks: real physics complexity (constraint dynamics around a pivot
+  point, not just position/velocity), large tuning surface (drop time,
+  bite distance, tether length, behavior in deep water per §12),
+  scope-creep into a new milestone.
+
+DECISION: Do not build either now. After M5 ships and is playtested,
+ask: do the existing wheel + sail + tack tools let us navigate the
+hand-painted world's pinch points? If YES, no maneuver needed. If NO,
+the nature of the failure tells us which mechanic — and anchor slingshot
+is the candidate, not fast-fold. Promote to its own milestone (Mx, post-
+M5.5) if pursued; do not bolt onto an existing one.
 
 ### Anchor Station (post-M3 candidate)
 - Dedicated deck station; one player must run to it and interact to drop/raise.
@@ -403,3 +494,51 @@ phones architecture):
   same channel.
 These are the cheap experiments that would tell us whether hidden info 
 actually makes this game better, before betting the farm on phones.
+
+
+## 12. The image-based world map format
+
+The world and treasure maps are PNGs the designer paints by hand. The
+loader maps each pixel color to a terrain type via a palette defined in
+code. This is the v1 level-authoring tool.
+
+### Palette (initial, tweakable)
+- Deep water (dark blue)
+- Shallow water (lighter blue)
+- Reef water (faint purple — also the reef HAZARD in M6)
+- Sand (beige)
+- Grass (green)
+- Forest (darker green)
+
+Exact hex values defined as constants in the loader script. Colors picked
+to be distinct under exact match AND visually calm (the brief: navigable,
+not crowded).
+
+**Special marker pixels** (render as a normal terrain in-game, but the
+loader records their position as metadata):
+- Spawn marker — bright red `#ff0000` — renders as deep water. One pixel marking ship spawn.
+- Treasure marker — bright magenta `#ff00ff` — renders as sand. One pixel marking the precise buried-treasure tile (M5).
+
+### Authoring rules
+- Format: **PNG** (lossless; supports transparency for "ripped" fragments).
+  Never JPG — its lossy compression breaks exact-color matching.
+- **No antialiasing.** Hard pixel edges only. Use Aseprite, Piskel,
+  Paint.NET, or MS Paint with the pencil tool (not brush).
+- One pixel = one world tile (starting assumption; revisit if needed).
+- Image files live in `assets/maps/` (world) and `assets/treasure_maps/`
+  (fragments).
+
+### World size
+Start small (~150×200) and grow if needed. **Once a size feels right,
+freeze it before tuning ship feel** — ship speed, turn rate, and "close
+enough to dock" thresholds are all calibrated to world scale, and
+re-scaling the world means re-tuning M1/M4 values.
+
+### Treasure map fragments
+- A separate PNG, cropped/edited from (or hand-drawn against) the true
+  world map. Need not be pixel-accurate.
+- M5: "stained" only — paint brown blobs over parts to obscure them.
+- Later: ripped (transparent edges via PNG alpha), inaccurate (deliberate
+  errors in coastline/island shape).
+- The X is drawn directly into the fragment image — no special data layer
+  in M5.

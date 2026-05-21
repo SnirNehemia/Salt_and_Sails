@@ -67,4 +67,11 @@ func _draw() -> void:
 		var angle: float = lerpf(-half_angle, half_angle, t)
 		pts.append(upwind.rotated(angle) * length)
 
-	draw_colored_polygon(pts, fill_color)
+	# Per-vertex colors: apex opaque, arc edge fully transparent → radial fade.
+	var colors: PackedColorArray = PackedColorArray()
+	var edge_color: Color = Color(fill_color.r, fill_color.g, fill_color.b, 0.0)
+	colors.append(fill_color)       # apex
+	for i in range(arc_segments + 1):
+		colors.append(edge_color)   # far edge
+
+	draw_polygon(pts, colors)

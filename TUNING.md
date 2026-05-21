@@ -39,6 +39,8 @@ pixel-aware. Everything else describes the boat's character.
 | `turn_accel` | `1.5` | rad / sec² | How quickly the wheel reaches its target turn rate when held. Divided by mass at runtime. Low = sluggish wind-up before the ship really starts turning. |
 | `angular_drag` | `3.0` | per second | How fast angular velocity decays when the wheel is released. Higher = wheel re-centers snappily. |
 | `turn_scale_at_zero_speed` | `0.2` | unitless | Turn rate multiplier at full stop. At max speed it's `1.0`. **This is the tension knob: a stalled ship near rocks barely turns.** |
+| `deep_water_speed_multiplier` | `1.2` | unitless | When the ship's center is over deep water, both `max_speed` and `thrust` are multiplied by this. Open ocean = faster. Set to `1.0` to disable. |
+| `deep_water_turn_multiplier` | `0.7` | unitless | When in deep water, `max_turn_rate` is multiplied by this. < 1.0 = wider turn circles offshore, reinforcing "open-ocean = committed long sweeps". |
 
 ---
 
@@ -219,18 +221,157 @@ The same scene is used for P1 and P2 — the two instances in
 
 ---
 
-## Waves — [`waves.gd`](waves.gd)
+## World Map (M5 Phase 1) — [`world_map.gd`](world_map.gd)
 
-Pure visual — no gameplay effect. Helps the player perceive ship speed and
-heading by streaming past in world space.
+PNG-based world loader (per [PIRATE_GAME_DESIGN.md §12](PIRATE_GAME_DESIGN.md)).
+Reads a hand-painted PNG, maps each pixel color to a terrain type via the
+palette below, and renders the world as a scaled `Sprite2D` with
+nearest-neighbor filtering. Also sets the ship's `Camera2D` limits and
+spawns the ship at world center.
+
+### Palette (single source of truth)
+
+These hex codes are the **only** colors the loader recognizes. Paint with
+the pencil tool — antialiasing or blur produces UNKNOWN pixels that the
+loader warns about.
+
+| Terrain | Hex | Description |
+|---|---|---|
+| Deep water | `#1a4a72` | dark navy blue — the default void color (sailable) |
+| Shallow water | `#4d9bc7` | medium teal-blue |
+| Reef water | `#7a5a92` | muted purple (will become a hazard in M6) |
+| Sand | `#e8d49a` | warm pale beige (beaches) |
+| Grass | `#6ba848` | medium leaf green |
+| Forest | `#2a5a30` | dark olive green |
+| **Spawn marker** | `#ff0000` | bright red — special: renders as deep water in-game, but the loader records the position and spawns the ship there. Falls back to world center if no marker is painted. Place exactly one red pixel anywhere on water. |
+| **Treasure marker** | `#ff00ff` | bright magenta — special: renders as sand in-game (buried under it), but the loader records the precise world position. The Dig station only activates within `dig_distance` of this tile. Place exactly one magenta pixel on a beach or shallow tile. Missing marker = dig is permanently inactive. |
+
+### Tunables
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
-| `extent` | `4000.0` | pixels | Half-size of the wave field. Waves are drawn from `-extent` to `+extent` on both axes. |
-| `spacing` | `90.0` | pixels | Base grid spacing between wave marks. Lower = denser. |
-| `dash_length` | `10.0` | pixels | Length of each individual wave dash. |
-| `thickness` | `2.0` | pixels | Stroke width of each dash. |
-| `wave_color` | white, α=0.22 | Color | Color of the wave marks. Alpha controls visibility against the blue sea. |
+| `png_path` | `res://assets/maps/world_01.png` | path | Where the loader reads the painted PNG from. Missing file = warning + empty world (no crash). |
+| `tile_size` | `32.0` | world pixels / PNG pixel | The biggest scale knob. At ship_length=150, tile_size=32 means the ship spans ~5 tiles. Bigger tile_size = bigger, sparser world; smaller = denser, tighter channels. Per §12, freeze this once the world size feels right — it's the calibration anchor for all ship feel. |
+| `position_ship_on_load` | `true` | bool | If true, the loader re-spawns the Ship at the world center after loading. Disable if you want main.tscn's hard-coded spawn position to win. |
+| `clamp_camera_on_load` | `true` | bool | If true, the loader sets `Camera2D.limit_left/right/top/bottom` to the painted world bounds so the camera stops at world edges. |
+| `treasure_map_path` | `res://assets/treasure_maps/fragment_01.png` | path | Where the loader reads the treasure-map fragment from. Missing file = warning + cabin shows "NO MAP" placeholder (no crash). |
+
+### Authoring rules (recap from §12)
+
+- **PNG only**, never JPG (lossy compression breaks exact-color match).
+- **No antialiasing**: pencil tool in Aseprite, Piskel, Paint.NET, or MS Paint.
+- One PNG pixel = one world tile.
+- Recommended starting size: ~150 × 200 px.
+- Files in `assets/maps/` (world) and `assets/treasure_maps/` (fragments — M5 Phase 2).
+
+---
+
+## Cabin Station (M5 Phase 2) — [`cabin.gd`](cabin.gd)
+
+Third deck station (stern). While occupied, opens the right-side
+square map panel. The occupant's TACK key (Q for p1, `/` for p2)
+toggles between two views:
+
+- **TREASURE MAP** — the hand-painted fragment (default on claim).
+- **WORLD MAP** — the full painted world. Lets the cabin player
+  mentally match the fragment's coastlines to the real world and
+  call out where to sail.
+
+Direction keys are intentionally idle here — both views auto-fit
+the panel so there's nothing to scroll. The §9 design cost is being
+IN the cabin, not what you press once there.
+
+While one player is in the cabin, the other handles BOTH wheel and
+sails alone. Cabin is a decision, not a free action.
+
+The Cabin has no script-level tunables of its own; visuals are
+configured in [`cabin.tscn`](cabin.tscn).
+
+---
+
+## Dig Station (M5 Phase 2) — [`dig_station.gd`](dig_station.gd)
+
+Fourth station, sits at the bow.
+
+- **Claim / release**: Interaction key (E / Enter).
+- **Dig**: Hold the Action key (Q / /) while claimed.
+  Progress fills only while BOTH gating conditions hold:
+  1. Ship speed is below `dig_speed_threshold` (drifting / stopped).
+  2. Ship center is within `dig_distance` of the magenta treasure tile.
+  Releasing the action key pauses progress; re-hold to continue.
+- On full progress, fires `treasure_collected`.
+
+A faint green circle (solid center, transparent border) shows the dig
+zone around the ship while the station is occupied.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `dig_distance` | `120.0` | world px | Radius around the treasure tile where dig is valid. Also the radius of the green zone circle. |
+| `dig_speed_threshold` | `30.0` | px / sec | Ship must be below this for dig to progress. ~14% of max speed at defaults — essentially drifting. |
+| `dig_duration` | `2.0` | seconds | Seconds of valid held-action to collect. |
+| `bar_width` | `60.0` | pixels | Width of the progress bar drawn above the bow. |
+| `bar_height` | `8.0` | pixels | Height of the bar. |
+| `bar_y_offset` | `-20.0` | pixels | Vertical offset above the station. |
+| `bar_bg_color` | dark brown | Color | Empty bar background. |
+| `bar_active_color` | bright gold | Color | Fill color while digging. |
+| `bar_paused_color` | muted gold | Color | Fill color while paused (conditions not met). |
+| `zone_fill_color` | green (α=0.25) | Color | Color of the solid interior of the dig zone circle. Raise alpha for a more visible circle. |
+| `zone_fade_start` | `0.75` | unitless, 0..1 | Fraction of `dig_distance` where the fade ring begins. 0.75 = solid for 75%, fades over the outer 25%. |
+| `zone_segments` | `40` | integer | Arc smoothness of the circle. |
+
+---
+
+## HUD Treasure Map (M5 Phase 2) — [`hud_treasure_map.gd`](hud_treasure_map.gd)
+
+Square parchment panel on the right side. Slides in on cabin claim,
+slides out on release. Shows EITHER the treasure-map fragment or the
+full world texture, depending on `cabin.show_world_map`. Both views
+auto-fit the panel with **integer pixel zoom** for crisp pixel art at
+any source resolution. A small header label ("TREASURE MAP" /
+"WORLD MAP") shows which view is active.
+
+**Recommended fragment sizes:** anything from 32×32 to 256×256 works.
+At the default `panel_size_fraction = 0.9` (810 px panel side at
+900px viewport):
+- 32×32 → 25× zoom (huge chunky pixels)
+- 64×64 → 12× zoom (chunky)
+- 128×128 → 6× zoom (medium)
+- 256×256 → 3× zoom (small pixels, lots of detail)
+
+The shape need not be square — non-square textures are centered in
+the panel with letterboxing.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `panel_size_fraction` | `0.9` | unitless, 0..1 | Square side as a fraction of viewport height. |
+| `panel_margin` | `24.0` | pixels | Right/top/bottom inset. |
+| `bg_color` | dark parchment (α=0.9) | Color | Backing color. |
+| `border_color` | warm tan | Color | Panel frame. |
+| `border_thickness` | `3.0` | pixels | Frame stroke width. |
+| `inner_padding` | `8.0` | pixels | Gap between the border and the rendered map. |
+| `fade_seconds` | `0.15` | seconds | Open/close fade duration. |
+| `placeholder_color` | tan (α=0.8) | Color | Color of the "NO MAP" / "NO WORLD" placeholder text. |
+| `header_color` | tan (α=0.95) | Color | Color of the "TREASURE MAP" / "WORLD MAP" label above the panel. |
+| `header_size` | `18` | pt | Header font size. |
+
+---
+
+## HUD Victory (M5 Phase 2) — [`hud_victory.gd`](hud_victory.gd)
+
+Full-screen overlay shown when `dig_station.treasure_collected` fires.
+Pauses the tree (freezes the ship) and reloads `main.tscn` on any key.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `bg_color` | black (α=0.75) | Color | Tint covering the screen. |
+| `title_text` | `"TREASURE FOUND"` | string | Main message. |
+| `subtitle_text` | `"Press any key to sail again"` | string | Restart prompt. |
+| `title_color` | cream | Color | Title color. |
+| `subtitle_color` | light gray | Color | Subtitle color. |
+| `title_size` | `72` | pt | Title font size. |
+| `subtitle_size` | `24` | pt | Subtitle font size. |
+| `fade_seconds` | `0.4` | seconds | Fade-in duration. |
+| `input_lockout_seconds` | `0.5` | seconds | Brief window after victory where input is ignored, so the same key that landed the dig doesn't instantly restart. |
 
 ---
 
@@ -239,10 +380,17 @@ heading by streaming past in world space.
 Not script-level tunables, but worth knowing where the keys live. Edit via
 **Project → Project Settings → Input Map**.
 
-| Action | P1 | P2 |
-|---|---|---|
-| Up / Down / Left / Right | W / S / A / D | ↑ / ↓ / ← / → |
-| Interact | E | Enter |
+### Key roles (station-independent terminology)
+
+| Role | Name in code | P1 | P2 | Used for |
+|---|---|---|---|---|
+| **Direction keys** | `<prefix>_up/down/left/right` | W / A / S / D | ↑ / ← / ↓ / → | Walking; wheel steering; (formerly) cabin scroll |
+| **Interaction key** | `<prefix>_interact` | E | Enter | Claim / release any station |
+| **Action key** | `<prefix>_tack` | Q | / | Sails: throw a tack. Dig station: hold to dig. Cabin: toggle treasure map ↔ world map. |
+
+> The "action key" name (`_tack` internally) reflects its origin as the
+> tack-throw key. Its meaning is station-context-dependent: the same key
+> does different things depending on which station the player occupies.
 
 ---
 

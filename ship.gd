@@ -53,6 +53,17 @@ extends Node2D
 # A stalled ship barely turns — creates real tension near hazards.
 @export var turn_scale_at_zero_speed: float = 0.2
 
+# --- Terrain-dependent modifiers (M5) ---
+# Applied when the ship's center is over deep water. Makes open ocean feel
+# like committed long sweeps: faster top speed but wider turning circles.
+
+# Multiplier on max_speed AND thrust in deep water (so the ship actually
+# reaches the higher cap, not just lifts the ceiling).
+@export var deep_water_speed_multiplier: float = 1.2
+
+# Multiplier on max_turn_rate in deep water. < 1.0 = wider turns offshore.
+@export var deep_water_turn_multiplier: float = 0.7
+
 # --- Stations the ship reads from ---
 
 # Wheel station — provides `steering` (-1..+1).
@@ -64,6 +75,19 @@ extends Node2D
 # Wind node in the world — provides `wind_direction` (Vector2) and
 # `wind_strength` (float). Read each frame for the alignment formula.
 @onready var _wind: Node = get_node_or_null("/root/Main/Wind")
+
+# WorldMap node — used for land collision queries. Optional: if absent,
+# the ship sails freely (e.g. legacy scenes without a world).
+@onready var _world_map: Node = get_node_or_null("/root/Main/WorldMap")
+
+# Hull collision sample points in ship-local coords. Matches the hull
+# polygon vertices in ship.tscn + the center, so an entire 150 × 75 px
+# hull is checked against the WorldMap terrain when moving.
+const _HULL_SAMPLE_POINTS: Array[Vector2] = [
+	Vector2(86, 0), Vector2(46, -38), Vector2(-52, -38),
+	Vector2(-64, 0), Vector2(-52, 38), Vector2(46, 38),
+	Vector2(0, 0),
+]
 
 # --- Tack state machine (M4.5) ---
 # NORMAL       — outside the irons cone, sailing normally.
@@ -138,10 +162,20 @@ func _on_tack_thrown(_player: Node) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Terrain modifiers (M5): deep water = faster + wider turns.
+	var speed_mod: float = 1.0
+	var turn_mod: float = 1.0
+	if _world_map != null:
+		var terrain_here: int = _world_map.get_terrain_at(position)
+		if terrain_here == WorldMap.Terrain.DEEP_WATER:
+			speed_mod = deep_water_speed_multiplier
+			turn_mod = deep_water_turn_multiplier
+
 	# Resolve normalized tunables into pixel-space physics for this frame.
-	var max_speed_px: float = max_speed * ship_length
-	var thrust_px: float = thrust * ship_length / mass
+	var max_speed_px: float = max_speed * ship_length * speed_mod
+	var thrust_px: float = thrust * ship_length * speed_mod / mass
 	var eff_turn_accel: float = turn_accel / mass
+	var eff_max_turn_rate: float = max_turn_rate * turn_mod
 
 	# Pull steering from the wheel station (0 if nobody at the wheel).
 	var steer: float = wheel.steering if wheel != null else 0.0
@@ -153,14 +187,28 @@ func _physics_process(delta: float) -> void:
 	var speed_ratio: float = clamp(velocity.length() / max_speed_px, 0.0, 1.0)
 	var turn_scale: float = lerp(turn_scale_at_zero_speed, 1.0, speed_ratio)
 
+	# Grounded-recovery override: if the ship is stopped against land, give
+	# full turn power so the player can rotate out instead of being permanently
+	# pinned by the at-zero-speed turn penalty. Doesn't affect normal coast
+	# scraping at speed (only kicks in when essentially halted).
+	if velocity.length() < max_speed_px * 0.05 and _count_hull_samples_on_land(position, rotation) > 0:
+		turn_scale = 1.0
+
 	# Active steering ramps toward target turn rate; releasing decays to 0.
 	# Two separate cases avoids drag fighting input.
 	if absf(steer) > 0.01:
-		var target_turn_rate: float = steer * max_turn_rate * turn_scale
+		var target_turn_rate: float = steer * eff_max_turn_rate * turn_scale
 		angular_velocity = move_toward(angular_velocity, target_turn_rate, eff_turn_accel * delta)
 	else:
 		angular_velocity = move_toward(angular_velocity, 0.0, angular_drag * delta)
 
+	# Apply rotation freely. We deliberately don't block rotations that
+	# would clip the hull into land: in tight corners every direction may
+	# increase overlap, which would lock the ship. The per-axis position
+	# rule below still prevents the ship from sliding deeper into land, so
+	# the player can always rotate to face open water and sail out. Cost
+	# is a brief visual hull-clip during the rotation; acceptable for
+	# placeholder art.
 	rotation += angular_velocity * delta
 
 	# Forward thrust formula: thrust * sail_level * alignment * wind_strength.
@@ -230,4 +278,36 @@ func _physics_process(delta: float) -> void:
 	if velocity.length() > max_speed_px:
 		velocity = velocity.normalized() * max_speed_px
 
-	position += velocity * delta
+	# Apply movement with per-axis land collision. Rule: a move is BLOCKED
+	# only if it would put MORE hull samples onto land than currently. This
+	# lets the ship escape a stuck pose — moves that keep the count the
+	# same (sliding along coast) or reduce it (sailing free) always pass.
+	var next_pos: Vector2 = position + velocity * delta
+	var current_count: int = _count_hull_samples_on_land(position, rotation)
+
+	var test_x: Vector2 = Vector2(next_pos.x, position.y)
+	if _count_hull_samples_on_land(test_x, rotation) > current_count:
+		velocity.x = 0.0
+	else:
+		position.x = next_pos.x
+		current_count = _count_hull_samples_on_land(position, rotation)
+
+	var test_y: Vector2 = Vector2(position.x, next_pos.y)
+	if _count_hull_samples_on_land(test_y, rotation) > current_count:
+		velocity.y = 0.0
+	else:
+		position.y = next_pos.y
+
+
+func _count_hull_samples_on_land(world_pos: Vector2, rot: float) -> int:
+	if _world_map == null:
+		return 0
+	var count: int = 0
+	for sample in _HULL_SAMPLE_POINTS:
+		var sample_world: Vector2 = world_pos + sample.rotated(rot)
+		var terrain: int = _world_map.get_terrain_at(sample_world)
+		if terrain == WorldMap.Terrain.SAND \
+			or terrain == WorldMap.Terrain.GRASS \
+			or terrain == WorldMap.Terrain.FOREST:
+			count += 1
+	return count

@@ -42,8 +42,7 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M4.5 done, on M5.
-(Update this line as we progress.)
+**Current milestone:** M6 — Hazards & damage (see PIRATE_GAME_DESIGN.md §9).
 
 ---
 
@@ -80,6 +79,11 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
   that needs many simultaneous keys.
 - Keep a short `## TODO (later milestones)` list at the bottom of this file for
   anything deferred. Append to it; don't act on it.
+- **PNG-based world loader:** the world and treasure maps are hand-painted
+  PNGs (see PIRATE_GAME_DESIGN.md §12). The loader is its own script,
+  separate from gameplay code. The color palette is a set of named
+  constants in one place — never magic color strings scattered through
+  the loader. Use exact-color matching, not fuzzy.
 
 ---
 
@@ -99,7 +103,8 @@ do not rush them.
 ## Hard "do nots"
 
 - Do NOT add combat, cannons, enemy ships, boarding, storms, procedural
-  generation, sound, or real art in v1.
+  generation (note: PNG-based deterministic level loading is authored
+  content, not procgen, and IS allowed), sound, or real art in v1.
 - Do NOT mark milestones complete yourself.
 - Do NOT add libraries/plugins without approval.
 - Do NOT silently expand scope to "be helpful." Staying in scope IS helpful.
