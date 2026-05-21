@@ -28,12 +28,15 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	var dig: Node = get_node_or_null("/root/Main/Ship/DigStation")
-	if dig != null and dig.has_signal("treasure_collected"):
-		dig.treasure_collected.connect(_on_treasure_collected)
+	# M5.5: dig moved off the ship. Both players can dig on land; either
+	# emitting `treasure_collected` triggers victory.
+	for player_name in ["P1", "P2"]:
+		var p: Node = get_node_or_null("/root/Main/Ship/" + player_name)
+		if p != null and p.has_signal("treasure_collected"):
+			p.treasure_collected.connect(_on_treasure_collected)
 
 
-func _on_treasure_collected() -> void:
+func _on_treasure_collected(_player: Node = null) -> void:
 	if _shown:
 		return
 	_shown = true

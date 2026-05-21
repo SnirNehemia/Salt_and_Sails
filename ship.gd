@@ -111,6 +111,10 @@ var tack_timer: float = 0.0
 var velocity: Vector2 = Vector2.ZERO
 var angular_velocity: float = 0.0
 
+# Set by bridge.gd when the bridge locks on sand. While true, the ship is
+# completely frozen — _physics_process zeroes velocity and skips motion.
+var is_docked: bool = false
+
 
 func _ready() -> void:
 	if sails != null and sails.has_signal("tack_thrown"):
@@ -162,6 +166,13 @@ func _on_tack_thrown(_player: Node) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	# Docked: ship is frozen. Skip all motion + tack state machine (the
+	# wind alignment check would still run but is moot when stationary).
+	if is_docked:
+		velocity = Vector2.ZERO
+		angular_velocity = 0.0
+		return
+
 	# Terrain modifiers (M5): deep water = faster + wider turns.
 	var speed_mod: float = 1.0
 	var turn_mod: float = 1.0

@@ -42,7 +42,7 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M6 — Hazards & damage (see PIRATE_GAME_DESIGN.md §9).
+**Current milestone:** M5.5 — Disembark via Bridge + On-Land Dig (see PIRATE_GAME_DESIGN.md §9).
 
 ---
 

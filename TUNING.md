@@ -50,6 +50,10 @@ Tap up/down to command the target sail level. Actual sail position lags
 behind the target so there's visible "rigging" delay between command and
 ship response.
 
+**M5.5 raise-block:** while the bridge is not STOWED, the Up tap is
+ignored. Folding (Down) still works. Order rule: fold sails → drop
+bridge → disembark → re-board → stow bridge → raise sails.
+
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
 | `step` | `0.25` | sail-level units | How much each up/down tap changes the **commanded** sail level. Step `0.25` = 5 settings (0/25/50/75/100). Smaller = finer control. |
@@ -211,13 +215,43 @@ irons cone (excluding TACK_GRACE). Pure visual cue.
 ## Player — [`player.gd`](player.gd)
 
 The same scene is used for P1 and P2 — the two instances in
-[`ship.tscn`](ship.tscn) differ only by these exported properties.
+[`ship.tscn`](ship.tscn) differ only by `input_prefix` and `marker_color`.
+
+The player has two modes:
+- **On ship** (default): parented to Ship; walks within the deck
+  polygon. Deck "railing" is enforced in code (point-in-polygon check)
+  rather than physics collision so the bridge gap works.
+- **Ashore** (M5.5): after crossing the LOCKED bridge, the player
+  reparents to `/root/Main` and walks in world space. Movement onto
+  any water terrain is blocked. The on-land dig logic lives here.
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
-| `input_prefix` | `"p1"` | string | Which Input Map action set this player reads. Set to `"p1"` or `"p2"`. Determines walking keys (`<prefix>_up/down/left/right`) and interact key (`<prefix>_interact`). |
-| `walk_speed` | `140.0` | px / sec | How fast the player walks across the deck. Does **not** scale with ship size — bigger ship means longer deck-crossing time. Bump this if the ship grows much larger. |
-| `marker_color` | red (P1) | Color | Color of the player's marker. P1 = red, P2 = yellow (overridden in [`ship.tscn`](ship.tscn)). |
+| `input_prefix` | `"p1"` | string | Which Input Map action set this player reads. `"p1"` or `"p2"`. |
+| `walk_speed` | `140.0` | px / sec | Walk speed on the deck. |
+| `land_walk_speed` | `100.0` | px / sec | Walk speed ashore — slightly slower for "boots on sand" feel. |
+| `marker_color` | red (P1) | Color | Marker color. P1 = red, P2 = yellow (overridden in [`ship.tscn`](ship.tscn)). |
+
+### On-land dig (M5.5)
+
+When ashore + on SAND + holding the Action key + within `dig_distance` of
+the magenta treasure tile, `dig_progress` fills. On full, emits
+`treasure_collected` — [`hud_victory.gd`](hud_victory.gd) listens on
+both P1 and P2.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `dig_distance` | `60.0` | world px | Radius around the treasure tile where dig is valid. Also the green zone circle radius. Circle is only drawn while the player is actively holding the Action key over sand. |
+| `dig_duration` | `2.0` | sec | Seconds of valid held-action to collect. |
+| `zone_segments` | `40` | integer | Arc smoothness of the dig zone circle. |
+| `zone_fill_color` | green (α=0.25) | Color | Solid interior of the dig zone. |
+| `zone_fade_start` | `0.75` | unitless, 0..1 | Fraction of `dig_distance` where the fade ring begins. |
+| `bar_width` | `40.0` | px | Width of the dig progress bar above the player. |
+| `bar_height` | `6.0` | px | Bar height. |
+| `bar_y_offset` | `-18.0` | px | Bar position above the player marker. |
+| `bar_bg_color` | dark brown | Color | Empty bar background. |
+| `bar_active_color` | bright gold | Color | Fill while digging. |
+| `bar_paused_color` | muted gold | Color | Fill while paused (conditions not met). |
 
 ---
 
@@ -289,35 +323,49 @@ configured in [`cabin.tscn`](cabin.tscn).
 
 ---
 
-## Dig Station (M5 Phase 2) — [`dig_station.gd`](dig_station.gd)
+## Bridge (M5.5) — [`bridge.gd`](bridge.gd)
 
-Fourth station, sits at the bow.
+The gangplank deployed from the ship's **starboard (right) side** by the
+Wheel station's Action key (Q / /). State machine:
 
-- **Claim / release**: Interaction key (E / Enter).
-- **Dig**: Hold the Action key (Q / /) while claimed.
-  Progress fills only while BOTH gating conditions hold:
-  1. Ship speed is below `dig_speed_threshold` (drifting / stopped).
-  2. Ship center is within `dig_distance` of the magenta treasure tile.
-  Releasing the action key pauses progress; re-hold to continue.
-- On full progress, fires `treasure_collected`.
+- **STOWED** — invisible.
+- **EXTENDING** — animates outward over `extend_duration` seconds.
+- **OPEN** — fully extended over water/non-sand. Ship still moves; players
+  CANNOT cross (would strand them on water).
+- **LOCKED** — outer edge touches SAND. Ship freezes (`is_docked = true`).
+  Players cross here to disembark.
+- **RETRACTING** — animates back in; ship unlocks immediately.
 
-A faint green circle (solid center, transparent border) shows the dig
-zone around the ship while the station is occupied.
+Requires sails fully folded (`sail_level == 0`) to begin EXTENDING.
+While not STOWED, sails refuse to raise — fold first, dock, re-board,
+then stow the bridge before sailing again.
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
-| `dig_distance` | `120.0` | world px | Radius around the treasure tile where dig is valid. Also the radius of the green zone circle. |
-| `dig_speed_threshold` | `30.0` | px / sec | Ship must be below this for dig to progress. ~14% of max speed at defaults — essentially drifting. |
-| `dig_duration` | `2.0` | seconds | Seconds of valid held-action to collect. |
-| `bar_width` | `60.0` | pixels | Width of the progress bar drawn above the bow. |
-| `bar_height` | `8.0` | pixels | Height of the bar. |
-| `bar_y_offset` | `-20.0` | pixels | Vertical offset above the station. |
-| `bar_bg_color` | dark brown | Color | Empty bar background. |
-| `bar_active_color` | bright gold | Color | Fill color while digging. |
-| `bar_paused_color` | muted gold | Color | Fill color while paused (conditions not met). |
-| `zone_fill_color` | green (α=0.25) | Color | Color of the solid interior of the dig zone circle. Raise alpha for a more visible circle. |
-| `zone_fade_start` | `0.75` | unitless, 0..1 | Fraction of `dig_distance` where the fade ring begins. 0.75 = solid for 75%, fades over the outer 25%. |
-| `zone_segments` | `40` | integer | Arc smoothness of the circle. |
+| `bridge_length` | `120.0` | px | Outward reach. Should at least span the typical shallow-water margin around an island. |
+| `bridge_width` | `40.0` | px | Along the ship's length. ~0.3 of hull length, centered at ship mid. |
+| `bridge_inner_y` | `30.0` | px | Local Y of the bridge's inner edge (matches the hull rim). |
+| `extend_duration` | `0.8` | sec | Seconds to extend or retract. |
+| `outer_sample_count` | `5` | integer | How many points along the outer edge test for sand on lock. |
+| `bridge_color_open` | brown | Color | Tint while OPEN (over water — visual "not yet safe"). |
+| `bridge_color_locked` | tan | Color | Tint while LOCKED (on sand — visual "safe to cross"). |
+
+---
+
+## Framing Camera (M5.5) — [`framing_camera.gd`](framing_camera.gd)
+
+Top-level Camera2D in [`main.tscn`](main.tscn). Frames the Ship plus
+every player with `is_ashore = true`. Target position = centroid; target
+zoom = the largest that still fits all tracked entities within
+`viewport − 2 * padding_px`, clamped to `[min_zoom, max_zoom]`. Position
+and zoom both lerp toward target each frame.
+
+| Parameter | Default | Units | What it does |
+|---|---|---|---|
+| `min_zoom` | `0.5` | unitless | Most zoomed out. Lower = wider view (smaller world on screen). |
+| `max_zoom` | `1.5` | unitless | Most zoomed in. Caps how close the camera gets when everyone is bunched together. |
+| `padding_px` | `240.0` | px | Minimum gap between any tracked entity and the viewport edge. |
+| `smooth_rate` | `5.0` | per sec | How fast position and zoom chase the target. Higher = snappier. |
 
 ---
 
@@ -358,8 +406,9 @@ the panel with letterboxing.
 
 ## HUD Victory (M5 Phase 2) — [`hud_victory.gd`](hud_victory.gd)
 
-Full-screen overlay shown when `dig_station.treasure_collected` fires.
-Pauses the tree (freezes the ship) and reloads `main.tscn` on any key.
+Full-screen overlay shown when either P1 or P2 emits `treasure_collected`
+(M5.5: dig moved off the ship onto the player). Pauses the tree (freezes
+the ship) and reloads `main.tscn` on any key.
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
@@ -386,7 +435,7 @@ Not script-level tunables, but worth knowing where the keys live. Edit via
 |---|---|---|---|---|
 | **Direction keys** | `<prefix>_up/down/left/right` | W / A / S / D | ↑ / ← / ↓ / → | Walking; wheel steering; (formerly) cabin scroll |
 | **Interaction key** | `<prefix>_interact` | E | Enter | Claim / release any station |
-| **Action key** | `<prefix>_tack` | Q | / | Sails: throw a tack. Dig station: hold to dig. Cabin: toggle treasure map ↔ world map. |
+| **Action key** | `<prefix>_tack` | Q | / | Sails: throw a tack. Wheel: drop / retract the bridge (M5.5). Cabin: toggle treasure map ↔ world map. Ashore: hold to dig (M5.5). |
 
 > The "action key" name (`_tack` internally) reflects its origin as the
 > tack-throw key. Its meaning is station-context-dependent: the same key

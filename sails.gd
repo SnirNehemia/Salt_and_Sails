@@ -26,14 +26,29 @@ var sail_level: float = 0.0
 # Player-commanded target. Set by tapping up/down at the station.
 var _target_level: float = 0.0
 
+# Bridge reference for the raise-block check. Resolved lazily because
+# children's _ready order is undefined.
+var _bridge: Node = null
+
 
 func _handle_occupied_input(player: Node, _delta: float) -> void:
 	if Input.is_action_just_pressed(player.input_prefix + "_up"):
-		_target_level = clampf(_target_level + step, 0.0, 1.0)
+		# Block raising while the bridge isn't stowed — you can't unfurl
+		# canvas with the gangplank out. Lower still works.
+		if _bridge_is_stowed():
+			_target_level = clampf(_target_level + step, 0.0, 1.0)
 	elif Input.is_action_just_pressed(player.input_prefix + "_down"):
 		_target_level = clampf(_target_level - step, 0.0, 1.0)
 	if Input.is_action_just_pressed(player.input_prefix + "_tack"):
 		tack_thrown.emit(player)
+
+
+func _bridge_is_stowed() -> bool:
+	if _bridge == null:
+		_bridge = get_node_or_null("/root/Main/Ship/Bridge")
+	if _bridge == null or not _bridge.has_method("is_stowed"):
+		return true  # no bridge in scene → unblocked
+	return _bridge.is_stowed()
 
 
 func _physics_process(delta: float) -> void:

@@ -345,19 +345,24 @@ Feel targets to watch in playtest:
 - Is the 3-stations / 2-players asymmetry creating communication or just
   frustration?
 
-**M5.5 — Disembark & explore (was: ambitious version of M5)**
-Once M5 proves the cabin + map + coastal-dig loop is fun:
-- **Docking:** the steerer's special action (Q / `/`, same key as tacking —
-  station context disambiguates) docks the ship when next to a quay/beach.
-  Ship comes to rest, a bridge extends.
-- **Off-ship player physics:** characters can cross the bridge onto land
-  and walk around the island. Camera handles split positions (single
-  framing camera, not split-screen — revisit if it doesn't work).
-- **On-island dig:** the dig action now happens where the X actually is,
-  on land, not from the ship.
-- **Open question for M5.5 design:** what does the ship do while everyone's
-  ashore? (Stay put? Drift with wind? Need an anchor first?) Decide before
-  building.
+**M5.5 — Disembark & explore (SHIPPED 2026-05-21)**
+- **Bridge / docking:** Q at the Wheel (sails must be fully folded) deploys a
+  starboard gangplank (~0.3 hull width, centered). State machine:
+  STOWED → EXTENDING → OPEN (over water) or LOCKED (outer edge on sand) →
+  RETRACTING. While LOCKED, `ship.is_docked = true` freezes the ship.
+  Sails cannot be raised while bridge is not STOWED.
+- **Player reparenting:** players walk across the bridge polygon; once past
+  the midpoint (bridge LOCKED only) they reparent to `/root/Main` and walk
+  in world space. Water terrain blocks movement. Crossing back re-parents
+  to Ship.
+- **On-island dig:** player holds Action key (Q / /) while on sand within
+  `dig_distance` (60 px) of the magenta treasure tile. Green zone circle
+  shows only while actively digging. Progress bar above player. On full →
+  `treasure_collected` → victory overlay.
+- **Framing camera:** top-level Camera2D tracks centroid of Ship + all
+  ashore players; zooms out to keep all in frame; lerps smoothly.
+- **Open question resolved:** ship freezes while bridge is LOCKED (simplest,
+  predictable). Anchor mechanic deferred to M5.6.
 
 **M6 — Hazards & damage (slight revision)**
 As originally specified, but reef-water is now a TERRAIN TYPE loaded from

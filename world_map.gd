@@ -262,7 +262,8 @@ func _position_ship_at_spawn() -> void:
 func _set_camera_limits() -> void:
 	if _bounds.size == Vector2.ZERO:
 		return
-	var camera: Camera2D = get_node_or_null("/root/Main/Ship/Camera") as Camera2D
+	# M5.5: camera moved out of Ship into Main as a top-level framing camera.
+	var camera: Camera2D = get_node_or_null("/root/Main/Camera") as Camera2D
 	if camera == null:
 		return
 	camera.limit_left = int(_bounds.position.x)

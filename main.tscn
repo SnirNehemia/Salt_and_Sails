@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3 uid="uid://main"]
+[gd_scene load_steps=10 format=3 uid="uid://main"]
 
 [ext_resource type="PackedScene" uid="uid://ship" path="res://ship.tscn" id="1_ship"]
 [ext_resource type="Script" uid="uid://c7tmbwmsjdhkv" path="res://wind.gd" id="4_wind"]
@@ -8,6 +8,7 @@
 [ext_resource type="Script" uid="uid://b5leoxthwac40" path="res://world_map.gd" id="8_world_map"]
 [ext_resource type="Script" uid="uid://c2mskqupver3a" path="res://hud_treasure_map.gd" id="9_treasure_map"]
 [ext_resource type="Script" uid="uid://cbhnoj2i7o84y" path="res://hud_victory.gd" id="10_victory"]
+[ext_resource type="Script" uid="uid://w0q0i8ttcoq8" path="res://framing_camera.gd" id="11_camera"]
 
 [node name="Main" type="Node2D"]
 
@@ -19,6 +20,9 @@ script = ExtResource("4_wind")
 
 [node name="Ship" parent="." instance=ExtResource("1_ship")]
 position = Vector2(576, 324)
+
+[node name="Camera" type="Camera2D" parent="."]
+script = ExtResource("11_camera")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
