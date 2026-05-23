@@ -11,7 +11,7 @@ class_name Whirlpool
 
 # Max pull acceleration (px/s²) applied at the center. Scales linearly to
 # zero at the edge of pull_radius.
-@export var pull_strength: float = 80.0
+@export var pull_strength: float = 40.0
 
 # Visual: how many concentric ring layers to draw.
 @export var ring_count: int = 5

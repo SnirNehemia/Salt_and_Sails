@@ -42,8 +42,8 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M7.1 — Tack rhythm rework (see PIRATE_GAME_DESIGN.md §M7.1)
-M7.0 shipped 2026-05-23.
+**Current milestone:** M7.2 — Title screen + main menu (see PIRATE_GAME_DESIGN.md §M7.2)
+M7.0 shipped 2026-05-23. M7.1 shipped 2026-05-23.
 
 ---
 

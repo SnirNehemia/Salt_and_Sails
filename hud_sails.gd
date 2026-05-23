@@ -1,31 +1,28 @@
 extends Node2D
-# Visual sail indicator (M4.5 polish per §4b addendum).
+# Visual sail indicator (M7.1 update).
 #
-# Replaces the old "Sails: X%" text. Communicates BOTH continuous tack
-# state AND discrete tack verdicts via two visual channels:
+# Communicates tack state via two channels:
 #
 #   Continuous (every frame):
 #     - Yard (brown beam) + sail (white, gray fold stripes) unfurling
 #       downward as sail_level rises.
 #     - Sail color tint matches tack phase:
-#         NORMAL        → neutral white
-#         TACK_WARNING  → fades white → pastel YELLOW over the countdown
-#         TACK_WINDOW   → pastel ORANGE, sail pulses (small scale wobble)
-#         IRONS_STALLED → pastel RED
-#         TACK_GRACE    → pastel GREEN
-#     - Countdown RING drawn around the sail. Fills clockwise during the
-#       yellow countdown; full ring during the orange window.
+#         READY     → neutral white
+#         COUNTDOWN → fades white → pastel YELLOW over the countdown
+#         RHYTHM    → pastel ORANGE (beat track HUD is now primary signal)
+#         FAILED    → pastel RED
+#         EXITING   → pastel GREEN
+#     - Countdown RING drawn around the sail during COUNTDOWN only.
+#       Fades away when RHYTHM starts (beat track takes over).
 #     - Sail-icon TILT: small ambient rotation proportional to wind
 #       direction relative to ship heading (windward hint).
 #
 #   One-shot verdict burst (~0.4 s on state transition):
-#     - Success (TACK_GRACE entry): expanding GREEN ring + sail-icon SWING.
-#     - Failure (IRONS_STALLED entry): RED ring pulse + sail-icon SHUDDER.
+#     - Success (EXITING entry): expanding GREEN ring + sail-icon SWING.
+#     - Failure (FAILED entry): RED ring pulse + sail-icon SHUDDER.
 #
-# Drawing pivot is the top-center of the yard so the sail "hangs" — any
-# rotation/scale makes it swing like a pendulum.
-#
-# Temporary placeholder. M7's polish pass will replace this with real art.
+# Drawing pivot is the top-center of the yard so the sail "hangs".
+# Temporary placeholder. Art pass replaces this later.
 
 # --- Tunables ---
 
@@ -93,12 +90,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	# Detect transitions into the two terminal states to fire the bursts.
+	# Detect transitions into the verdict states to fire the bursts.
 	if _ship != null and _ship.tack_state != _prev_tack_state:
-		if _ship.tack_state == Ship.TackState.TACK_GRACE:
+		if _ship.tack_state == Ship.TackState.EXITING:
 			_burst_time = 0.0
 			_burst_is_success = true
-		elif _ship.tack_state == Ship.TackState.IRONS_STALLED:
+		elif _ship.tack_state == Ship.TackState.FAILED:
 			_burst_time = 0.0
 			_burst_is_success = false
 		_prev_tack_state = _ship.tack_state
@@ -144,26 +141,13 @@ func _draw() -> void:
 	# Reset transform for the un-transformed overlay drawings below.
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# --- Layer 2: countdown ring ---
-	if _ship != null:
-		var ring_color: Color
-		var ring_fill: float = 0.0
-		match _ship.tack_state:
-			Ship.TackState.TACK_WARNING:
-				# Warning: ring fills clockwise from empty to full.
-				ring_color = ring_yellow
-				ring_fill = _ship.get_tack_progress()
-			Ship.TackState.TACK_WINDOW:
-				# Window: ring drains from full back to empty — when it
-				# hits zero, the tack fails.
-				ring_color = ring_orange
-				ring_fill = 1.0 - _ship.get_tack_progress()
-			_:
-				ring_fill = 0.0
+	# --- Layer 2: countdown ring (COUNTDOWN phase only) ---
+	if _ship != null and _ship.tack_state == Ship.TackState.COUNTDOWN:
+		var ring_fill: float = _ship.get_tack_progress()
 		if ring_fill > 0.0:
 			var start_a: float = -PI * 0.5  # Top of the circle.
 			var end_a: float = start_a + ring_fill * TAU
-			draw_arc(icon_center, ring_radius, start_a, end_a, 48, ring_color, ring_thickness, true)
+			draw_arc(icon_center, ring_radius, start_a, end_a, 48, ring_yellow, ring_thickness, true)
 
 	# --- Layer 3: verdict burst (above everything) ---
 	if _burst_time >= 0.0:
@@ -178,13 +162,13 @@ func _resolve_sail_tint() -> Color:
 	if _ship == null:
 		return Color(1, 1, 1, 1)
 	match _ship.tack_state:
-		Ship.TackState.TACK_WARNING:
+		Ship.TackState.COUNTDOWN:
 			return Color(1, 1, 1, 1).lerp(pastel_yellow, _ship.get_tack_progress())
-		Ship.TackState.TACK_WINDOW:
+		Ship.TackState.RHYTHM:
 			return pastel_orange
-		Ship.TackState.IRONS_STALLED:
+		Ship.TackState.FAILED:
 			return pastel_red
-		Ship.TackState.TACK_GRACE:
+		Ship.TackState.EXITING:
 			return pastel_green
 	return Color(1, 1, 1, 1)
 
@@ -214,7 +198,7 @@ func _compute_icon_rotation() -> float:
 
 
 func _compute_icon_scale() -> float:
-	if _ship != null and _ship.tack_state == Ship.TackState.TACK_WINDOW:
+	if _ship != null and _ship.tack_state == Ship.TackState.RHYTHM:
 		var phase: float = Time.get_ticks_msec() * 0.001 * pulse_frequency * TAU
 		return 1.0 + pulse_amplitude * sin(phase)
 	return 1.0

@@ -9,7 +9,7 @@ extends "res://station.gd"
 # `tack_thrown` signal — the ship listens for this and uses it to
 # transition out of the IRONS_WINDOW state.
 
-signal tack_thrown(player: Node)
+signal beat_tapped(player: Node)
 
 # How much each up/down tap changes the commanded sail level.
 @export var step: float = 0.25
@@ -40,7 +40,7 @@ func _handle_occupied_input(player: Node, _delta: float) -> void:
 	elif Input.is_action_just_pressed(player.input_prefix + "_down"):
 		_target_level = clampf(_target_level - step, 0.0, 1.0)
 	if Input.is_action_just_pressed(player.input_prefix + "_tack"):
-		tack_thrown.emit(player)
+		beat_tapped.emit(player)
 
 
 func _bridge_is_stowed() -> bool:

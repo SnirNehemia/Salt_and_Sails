@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3 uid="uid://main"]
+[gd_scene load_steps=13 format=3 uid="uid://main"]
 
 [ext_resource type="PackedScene" uid="uid://ship" path="res://ship.tscn" id="1_ship"]
 [ext_resource type="Script" uid="uid://c7tmbwmsjdhkv" path="res://wind.gd" id="4_wind"]
@@ -11,6 +11,7 @@
 [ext_resource type="Script" uid="uid://w0q0i8ttcoq8" path="res://framing_camera.gd" id="11_camera"]
 [ext_resource type="Script" uid="uid://b7lqsphpr5kpb" path="res://hud_hp_bar.gd" id="12_hp_bar"]
 [ext_resource type="Script" uid="uid://celt7rtogasnm" path="res://hud_game_over.gd" id="13_game_over"]
+[ext_resource type="Script" uid="uid://ce1afug6ebmsy" path="res://hud_beat_track.gd" id="14_beat_track"]
 
 [node name="Main" type="Node2D"]
 
@@ -89,3 +90,13 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("13_game_over")
+
+[node name="BeatTrack" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("14_beat_track")

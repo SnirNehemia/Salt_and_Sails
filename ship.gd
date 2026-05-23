@@ -128,27 +128,71 @@ const _HULL_SAMPLE_POINTS: Array[Vector2] = [
 	Vector2(0, 0),
 ]
 
-# --- Tack state machine (M4.5) ---
-# NORMAL       — outside the irons cone, sailing normally.
-# TACK_WARNING — heading entered the cone; a countdown ticks down to the
-#                throw window. Throw key is ignored during this phase.
-# TACK_WINDOW  — countdown done; sail handler has a short reaction window
-#                to hit their tack key.
-# IRONS_STALLED — window expired without a throw; alignment stays at the
-#                irons floor until the ship turns out of the cone.
-# TACK_GRACE   — sail handler hit the throw key in time; alignment is
-#                temporarily boosted so the ship coasts through the cone.
-enum TackState { NORMAL, TACK_WARNING, TACK_WINDOW, IRONS_STALLED, TACK_GRACE }
-var tack_state: int = TackState.NORMAL
+# --- Tack state machine (M7.1) ---
+# READY      — outside the irons cone, sailing normally.
+# COUNTDOWN  — bow entered the cone; 1.5s lead-in before beats start.
+# RHYTHM     — beats fire at fixed tempo; sail handler taps in time.
+# EXITING    — steerer rotated bow out of cone; accumulated impulse
+#              applied + 1.5s alignment grace so ship coasts through.
+# FAILED     — sail handler missed a beat; partial impulse applied,
+#              −20% speed penalty, alignment drops to irons floor.
+enum TackState { READY, COUNTDOWN, RHYTHM, EXITING, FAILED }
+var tack_state: int = TackState.READY
 
 # Emitted every time hull_hp changes. HUD bar listens here.
 signal hull_hp_changed(hp: float, max_hp: float)
 # Emitted once when hull_hp reaches 0. Game-over overlay listens here.
 signal ship_sunk
 
-# Counts down the active phase (warning / window / grace). HUD reads this
-# during TACK_WARNING to render the "TACK IN X.X" countdown.
-var tack_timer: float = 0.0
+# --- Rhythm tack tunables (M7.1) ---
+
+# Time between beats in seconds. ~150 BPM at default 0.4.
+@export var beat_tempo_s: float = 0.8
+
+# ± tolerance window around each beat. Tap within this many seconds of
+# the beat and it counts as a hit.
+@export var beat_window_s: float = 0.08
+
+# Impulse (in ship-lengths/s) added per first beat. Subsequent beats
+# follow a diminishing-returns curve: beat_n impulse = base * falloff^(n/2).
+# Calibrated so 3 hits ≈ the old M4.5 single-tap impulse.
+@export var beat_impulse_base: float = 0.5
+
+# ⭐ Primary feel dial. 0.5 = each 2 extra beats halves the gain.
+# Higher → curve flatter (more beats feel rewarding).
+# Lower  → curve steeper (players exit sooner).
+@export var beat_impulse_falloff: float = 0.5
+
+# Speed multiplied by (1 - penalty) on a FAILED beat. 0.20 = −20% speed.
+@export var fail_speed_penalty_pct: float = 0.20
+
+# How long (seconds) to fully apply one beat's impulse. Smooths the
+# velocity curve so taps feel like a push rather than a lurch.
+@export var beat_impulse_smooth_s: float = 0.10
+
+# --- Tack runtime state ---
+
+var _tack_timer: float = 0.0   # countdown during COUNTDOWN phase
+var _grace_timer: float = 0.0  # grace period during EXITING phase
+var _pending_impulse: float = 0.0  # impulse queued for smooth application
+
+# Beat tracker (RHYTHM only).
+var _beat_timer: float = 0.0
+var _beat_window_active: bool = false
+var _beat_tapped: bool = false
+var _beat_n: int = 0   # beats successfully hit in this tack (0-indexed)
+
+# --- Public state for HUD ---
+# beats_to_next_beat: beats (fractional) until the next beat fires.
+#   > 1 during COUNTDOWN (markers approaching off-screen).
+#   = 1 when RHYTHM just started.
+#   0..1 during the active beat period.
+#   < 0 in the post-beat window (marker crossed hit zone, still tappable).
+#   9999 when no tack is active.
+var beats_to_next_beat: float = 9999.0
+var beat_window_open: bool = false
+var beat_count: int = 0
+var accumulated_impulse: float = 0.0  # px/s hit so far (for HUD meter)
 
 # --- Runtime state ---
 
@@ -168,52 +212,85 @@ var _sunk: bool = false
 
 func _ready() -> void:
 	hull_hp = max_hull_hp
-	if sails != null and sails.has_signal("tack_thrown"):
-		sails.tack_thrown.connect(_on_tack_thrown)
+	if sails != null and sails.has_signal("beat_tapped"):
+		sails.beat_tapped.connect(_on_beat_tapped)
 
 
-# Returns 0..1 progress through the current timed tack phase. Used by the
-# HUD to animate the sail visual during warning/window/grace. Returns 0
-# for NORMAL and IRONS_STALLED (no timed phase).
+# Returns 0..1 fill progress for the COUNTDOWN ring in hud_sails.gd.
+# Returns 0 for all other states (no ring drawn outside countdown).
 func get_tack_progress() -> float:
-	if _wind == null:
+	if tack_state != TackState.COUNTDOWN:
 		return 0.0
-	var duration: float = 0.0
-	match tack_state:
-		TackState.TACK_WARNING: duration = _wind.tack_warning_seconds
-		TackState.TACK_WINDOW: duration = _wind.tack_window_seconds
-		TackState.TACK_GRACE: duration = _wind.tack_grace_seconds
-		_: return 0.0
+	var duration: float = _wind.countdown_duration_s if _wind != null else 1.5
 	if duration <= 0.0:
 		return 0.0
-	return clampf(1.0 - tack_timer / duration, 0.0, 1.0)
+	return clampf(1.0 - _tack_timer / duration, 0.0, 1.0)
 
 
-func _on_tack_thrown(_player: Node) -> void:
-	# False start: throwing during the warning countdown stalls the ship
-	# into irons immediately — the sails were thrown before the wind crossed.
-	if tack_state == TackState.TACK_WARNING:
-		tack_state = TackState.IRONS_STALLED
-		tack_timer = 0.0
+func _on_beat_tapped(_player: Node) -> void:
+	if tack_state != TackState.RHYTHM:
 		return
-	# Throws outside the window/warning are silently ignored (e.g. NORMAL,
-	# IRONS_STALLED, or TACK_GRACE).
-	if tack_state != TackState.TACK_WINDOW:
-		return
-	tack_state = TackState.TACK_GRACE
-	tack_timer = _wind.tack_grace_seconds if _wind != null else 1.5
+	if beat_window_open:
+		_beat_tapped = true
 
-	# Forward velocity impulse, scaled by current sail level. Folded sails
-	# at the throw → full boost (~50% of max_speed by default). Full sails
-	# → reduced but non-zero boost (~10% by default). The §4b "power
-	# management bracketing the tack" lives in this knob: drop sails to
-	# pivot clean, hit Q, then raise sails to rebuild speed.
-	if _wind != null and sails != null:
-		var fold_factor: float = 1.0 - clampf(sails.sail_level, 0.0, 1.0)
-		var impulse_scale: float = lerpf(_wind.tack_impulse_min_factor, 1.0, fold_factor)
-		var impulse_speed: float = _wind.tack_impulse * impulse_scale * ship_length
-		var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
-		velocity += forward * impulse_speed
+
+func _transition_to_rhythm() -> void:
+	tack_state = TackState.RHYTHM
+	_beat_timer = 0.0
+	_beat_window_active = false
+	_beat_tapped = false
+	_beat_n = 0
+	beat_count = 0
+	accumulated_impulse = 0.0
+	beats_to_next_beat = 1.0
+	beat_window_open = false
+
+
+func _process_beat_hit() -> void:
+	var impulse: float = beat_impulse_base * pow(beat_impulse_falloff, float(_beat_n) / 2.0) * ship_length
+	# Queue for smooth application — avoids an instantaneous lurch.
+	_pending_impulse += impulse
+	accumulated_impulse += impulse   # tracked for HUD meter only
+	_beat_n += 1
+	beat_count = _beat_n
+	# Carry the timer forward by exactly one beat period so the next marker
+	# continues from where the completed one was — no visual jump.
+	_beat_timer -= beat_tempo_s
+	_beat_window_active = false
+	_beat_tapped = false
+	beat_window_open = false
+
+
+func _transition_to_exiting() -> void:
+	tack_state = TackState.EXITING
+	# No accumulated impulse to apply — each beat already fired immediately.
+	_grace_timer = _wind.grace_duration_s if _wind != null else 1.5
+	beat_window_open = false
+	beats_to_next_beat = 9999.0
+
+
+func _transition_to_failed() -> void:
+	tack_state = TackState.FAILED
+	_pending_impulse = 0.0  # cancel any queued impulse — failure nullifies the push
+	velocity *= (1.0 - fail_speed_penalty_pct)
+	beat_window_open = false
+	beats_to_next_beat = 9999.0
+
+
+func _update_rhythm_beat(delta: float) -> void:
+	_beat_timer += delta
+	# beats_to_next_beat: 1 at start of period, 0 at beat, negative in post-beat window.
+	beats_to_next_beat = 1.0 - _beat_timer / beat_tempo_s
+
+	if not _beat_window_active and _beat_timer >= beat_tempo_s - beat_window_s:
+		_beat_window_active = true
+		beat_window_open = true
+
+	if _beat_timer >= beat_tempo_s + beat_window_s:
+		if _beat_tapped:
+			_process_beat_hit()
+		else:
+			_transition_to_failed()
 
 
 # Called by external hazards (rocks, whirlpool collateral, etc.).
@@ -371,10 +448,10 @@ func _physics_process(delta: float) -> void:
 	# In Godot 2D, rotation 0 points right, so forward = (cos, sin) = Vector2.RIGHT rotated.
 	var forward: Vector2 = Vector2.RIGHT.rotated(rotation)
 
-	# Alignment factor + tack state machine (M4.5).
+	# Alignment factor + tack state machine (M7.1).
 	# Outside the irons cone: soft-floored alignment (lerp(min, 1, raw)).
-	# Inside the cone: alignment is `irons_alignment` by default, or
-	# `tack_alignment` while in tack grace (after a successful throw).
+	# Inside the cone: `irons_alignment` by default; `grace_alignment`
+	# during EXITING so the ship coasts through after a successful tack.
 	# When anchor is deployed, irons are suppressed (full alignment).
 	var alignment: float = 1.0
 	var wind_str: float = 1.0
@@ -397,34 +474,36 @@ func _physics_process(delta: float) -> void:
 		else:
 			# State machine transitions.
 			match tack_state:
-				TackState.NORMAL:
+				TackState.READY:
+					beats_to_next_beat = 9999.0
 					if in_cone:
-						tack_state = TackState.TACK_WARNING
-						tack_timer = _wind.tack_warning_seconds
-				TackState.TACK_WARNING:
-					tack_timer -= delta
+						tack_state = TackState.COUNTDOWN
+						_tack_timer = _wind.countdown_duration_s
+				TackState.COUNTDOWN:
+					_tack_timer -= delta
+					# Keep markers visible and approaching during the lead-in.
+					beats_to_next_beat = _tack_timer / beat_tempo_s + 1.0
 					if not in_cone:
-						tack_state = TackState.NORMAL  # turned away before window
-					elif tack_timer <= 0.0:
-						tack_state = TackState.TACK_WINDOW
-						tack_timer = _wind.tack_window_seconds
-				TackState.TACK_WINDOW:
-					tack_timer -= delta
+						tack_state = TackState.READY
+						beats_to_next_beat = 9999.0
+					elif _tack_timer <= 0.0:
+						_transition_to_rhythm()
+				TackState.RHYTHM:
 					if not in_cone:
-						tack_state = TackState.NORMAL
-					elif tack_timer <= 0.0:
-						tack_state = TackState.IRONS_STALLED
-				TackState.IRONS_STALLED:
+						_transition_to_exiting()
+					else:
+						_update_rhythm_beat(delta)
+				TackState.EXITING:
+					_grace_timer -= delta
+					if _grace_timer <= 0.0:
+						tack_state = TackState.READY
+				TackState.FAILED:
 					if not in_cone:
-						tack_state = TackState.NORMAL
-				TackState.TACK_GRACE:
-					tack_timer -= delta
-					if not in_cone or tack_timer <= 0.0:
-						tack_state = TackState.NORMAL
+						tack_state = TackState.READY
 
 			# Resolve alignment from state and cone.
 			if in_cone:
-				alignment = _wind.tack_alignment if tack_state == TackState.TACK_GRACE else _wind.irons_alignment
+				alignment = _wind.grace_alignment if tack_state == TackState.EXITING else _wind.irons_alignment
 			else:
 				var raw: float = (dot + 1.0) * 0.5
 				alignment = lerpf(_wind.min_alignment, 1.0, raw)
@@ -451,6 +530,13 @@ func _physics_process(delta: float) -> void:
 	forward_vel *= 1.0 - clamp(fwd_drag * delta, 0.0, 1.0)
 	lateral_vel *= 1.0 - clamp(lat_drag * delta, 0.0, 1.0)
 	velocity = forward_vel + lateral_vel
+
+	# Drain pending beat impulse smoothly (forward direction at time of drain).
+	if _pending_impulse > 0.001:
+		var drain_rate: float = (beat_impulse_base * ship_length) / maxf(beat_impulse_smooth_s, 0.001)
+		var apply: float = minf(_pending_impulse, drain_rate * delta)
+		velocity += Vector2.RIGHT.rotated(rotation) * apply
+		_pending_impulse -= apply
 
 	# Speed cap (in pixel units).
 	if velocity.length() > max_speed_px:

@@ -634,7 +634,7 @@ graph, multi-fragment authoring, multi-world (all deferred to M8).
 
 ---
 
-**M7.1 — Tack rhythm rework (the design centerpiece)**
+**M7.1 — Tack rhythm rework (the design centerpiece)** ✓ SHIPPED 2026-05-23
 
 Replaces M4.5's single-tap throw with a sustained-rhythm tack. The
 steerer commits the heading and owns the exit; the sail handler 
@@ -720,6 +720,16 @@ NOT in M7.1:
 - Sail-level scaling of per-beat impulse (defer to feel-test).
 - Variable beat tempo within one tack.
 - Per-player rhythm difficulty / accessibility options.
+
+Shipped notes (2026-05-23):
+- beat_tempo_s = 0.8 s (user tuned from 0.4 → 0.5 → 0.8 during feel-test).
+- beat_window_s = 0.08 s (±80 ms).
+- Impulse applied immediately per beat (not accumulated for exit) — felt
+  more responsive; steerer's exit decision is "keep the pushes coming".
+- Marker rects span the full ±window so players can see the timing target
+  as a bar rather than a dot-with-pause.
+- Beat markers visible from COUNTDOWN (approach from right) for readiness.
+- Whirlpool pull_strength reduced 80 → 40 as part of this session.
 - Visual juice beyond the beat track + verdict flashes (camera, 
   particles, etc. come in M7.6 audio pass + later art pass).
 

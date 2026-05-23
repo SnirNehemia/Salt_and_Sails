@@ -1,7 +1,7 @@
 extends ColorRect
 # Ambient full-screen red tint while the ship is in the irons cone — present
-# during TACK_WARNING, TACK_WINDOW, and IRONS_STALLED, but NOT TACK_GRACE
-# (a successful tack means you're not actually "in irons" anymore).
+# during COUNTDOWN, RHYTHM, and FAILED, but NOT EXITING (the grace period
+# means the ship is coasting through successfully).
 #
 # Color fades in/out so it isn't jarring. Pure visual cue; no gameplay effect.
 
@@ -23,9 +23,9 @@ func _process(delta: float) -> void:
 	if _ship == null:
 		return
 	var in_irons: bool = (
-		_ship.tack_state == Ship.TackState.TACK_WARNING
-		or _ship.tack_state == Ship.TackState.TACK_WINDOW
-		or _ship.tack_state == Ship.TackState.IRONS_STALLED
+		_ship.tack_state == Ship.TackState.COUNTDOWN
+		or _ship.tack_state == Ship.TackState.RHYTHM
+		or _ship.tack_state == Ship.TackState.FAILED
 	)
 	var target: Color = irons_color if in_irons else clear_color
 	color = color.lerp(target, clampf(fade_rate * delta, 0.0, 1.0))
