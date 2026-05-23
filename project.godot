@@ -83,6 +83,10 @@ p2_tack={
 ]
 }
 
+[autoload]
+
+GameState="*res://game_state.gd"
+
 [rendering]
 
 environment/defaults/default_clear_color=Color(0.102, 0.435, 0.659, 1)

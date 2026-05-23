@@ -173,20 +173,22 @@ func get_world_map_texture() -> Texture2D:
 # --- Internal ---
 
 func _load_world() -> void:
-	if not ResourceLoader.exists(png_path):
-		var msg: String = "[WorldMap] PNG not found at %s — paint one in your image editor and drop it there. Game will run with an empty world." % png_path
+	var gs: Node = get_node_or_null("/root/GameState")
+	var path: String = gs.selected_map_path if gs != null else png_path
+	if not ResourceLoader.exists(path):
+		var msg: String = "[WorldMap] PNG not found at %s — paint one in your image editor and drop it there. Game will run with an empty world." % path
 		push_warning(msg)
 		print(msg)
 		return
 
-	var texture: Texture2D = load(png_path) as Texture2D
+	var texture: Texture2D = load(path) as Texture2D
 	if texture == null:
-		push_error("Failed to load world PNG as Texture2D: %s" % png_path)
+		push_error("Failed to load world PNG as Texture2D: %s" % path)
 		return
 
 	var image: Image = texture.get_image()
 	if image == null:
-		push_error("Texture2D has no image data: %s" % png_path)
+		push_error("Texture2D has no image data: %s" % path)
 		return
 
 	# Force a known format so byte indexing is consistent.
