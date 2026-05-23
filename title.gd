@@ -19,6 +19,9 @@ enum Screen { MAIN, CONTROLS, MAP_SELECT }
 @export var selected_color: Color   = Color(1.00, 0.92, 0.30, 1.0)
 @export var disabled_color: Color   = Color(0.40, 0.40, 0.38, 1.0)
 @export var border_color: Color     = Color(0.85, 0.72, 0.45, 0.70)
+@export var interact_key_color: Color = Color(0.18, 0.58, 0.28, 1.0)  # dark green
+@export var action_key_color: Color   = Color(0.20, 0.38, 0.72, 1.0)  # dark blue
+@export var dir_key_color: Color      = Color(0.38, 0.36, 0.32, 1.0)  # neutral warm gray
 
 @export var title_size: int   = 88
 @export var subtitle_size: int = 26
@@ -247,56 +250,121 @@ func _draw_main_menu(vp: Vector2) -> void:
 		HORIZONTAL_ALIGNMENT_CENTER, -1.0, 18, disabled_color)
 
 
+func _draw_key_box(font: Font, pos: Vector2, label: String, key_color: Color) -> void:
+	var kw: float = 42.0
+	var kh: float = 34.0
+	var bg: Color = Color(key_color.r * 0.35, key_color.g * 0.35, key_color.b * 0.35, 1.0)
+	draw_rect(Rect2(pos.x, pos.y, kw, kh), bg, true)
+	draw_rect(Rect2(pos.x, pos.y, kw, kh), key_color, false, 1.5)
+	var ts: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 17)
+	draw_string(font, Vector2(pos.x + (kw - ts.x) * 0.5, pos.y + kh * 0.5 + ts.y * 0.38),
+		label, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 17, Color(1, 1, 1, 0.95))
+
+
 func _draw_controls(vp: Vector2) -> void:
 	var font: Font = ThemeDB.fallback_font
+	var ks: float = 42.0   # key box width (same as kw)
+	var kg: float = 5.0    # gap between adjacent keys
+	var step: float = ks + kg
 
-	var header: String = "CONTROLS"
-	var hs: Vector2 = font.get_string_size(header, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 52)
-	draw_string(font, Vector2((vp.x - hs.x) * 0.5, vp.y * 0.12),
-		header, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 52, title_color)
+	# --- Header ---
+	var hdr: String = "CONTROLS"
+	var hdrs: Vector2 = font.get_string_size(hdr, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 52)
+	draw_string(font, Vector2((vp.x - hdrs.x) * 0.5, vp.y * 0.08),
+		hdr, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 52, title_color)
 
-	var col1_x: float = vp.x * 0.12
-	var col2_x: float = vp.x * 0.55
-	var row_h: float = 36.0
-	var start_y: float = vp.y * 0.22
+	# --- Key diagrams: P1 left half, P2 right half ---
+	var p1_cx: float = vp.x * 0.26   # center of P1 WASD group
+	var p2_cx: float = vp.x * 0.74   # center of P2 arrow group
+	var ky_dir: float = vp.y * 0.20  # top of direction key group
+	var ky_sp: float  = ky_dir + step * 2.0 + 18.0  # special keys row
 
-	var rows_p1: Array[String] = [
-		"P1  (WASD cluster)",
-		"Steer         A / D",
-		"Sails         W / S",
-		"Beat tap      Q",
-		"Board/leave   E",
-		"Anchor        R",
+	# Player labels.
+	draw_string(font, Vector2(p1_cx - 80, ky_dir - 28), "PLAYER 1  —  WASD",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 20, title_color)
+	draw_string(font, Vector2(p2_cx - 80, ky_dir - 28), "PLAYER 2  —  ARROWS",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 20, title_color)
+
+	# P1 direction keys: W on top row, A S D on bottom row.
+	_draw_key_box(font, Vector2(p1_cx - ks * 0.5, ky_dir),           "W", dir_key_color)
+	_draw_key_box(font, Vector2(p1_cx - step - ks * 0.5, ky_dir + step), "A", dir_key_color)
+	_draw_key_box(font, Vector2(p1_cx - ks * 0.5,        ky_dir + step), "S", dir_key_color)
+	_draw_key_box(font, Vector2(p1_cx + step - ks * 0.5, ky_dir + step), "D", dir_key_color)
+
+	# P2 direction keys: ↑ on top row, ← ↓ → on bottom row.
+	_draw_key_box(font, Vector2(p2_cx - ks * 0.5, ky_dir),           "↑", dir_key_color)
+	_draw_key_box(font, Vector2(p2_cx - step - ks * 0.5, ky_dir + step), "←", dir_key_color)
+	_draw_key_box(font, Vector2(p2_cx - ks * 0.5,        ky_dir + step), "↓", dir_key_color)
+	_draw_key_box(font, Vector2(p2_cx + step - ks * 0.5, ky_dir + step), "→", dir_key_color)
+
+	# P1 special keys: E (interact, green) and Q (action, blue).
+	_draw_key_box(font, Vector2(p1_cx - step - ks * 0.5, ky_sp), "E",  interact_key_color)
+	_draw_key_box(font, Vector2(p1_cx - ks * 0.5,        ky_sp), "Q",  action_key_color)
+
+	# P2 special keys: Enter (interact, green) and / (action, blue).
+	_draw_key_box(font, Vector2(p2_cx - step - ks * 0.5, ky_sp), "↵",  interact_key_color)
+	_draw_key_box(font, Vector2(p2_cx - ks * 0.5,        ky_sp), "/",  action_key_color)
+
+	# Key-color legend labels (below the special keys).
+	var legend_y: float = ky_sp + 34.0 + 20.0
+	var ic: Color = interact_key_color.lerp(Color(1,1,1,1), 0.4)
+	var ac: Color = action_key_color.lerp(Color(1,1,1,1), 0.4)
+	draw_string(font, Vector2(p1_cx - step - ks * 0.5, legend_y), "Interact",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, ic)
+	draw_string(font, Vector2(p1_cx - ks * 0.5, legend_y), "Action",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, ac)
+	draw_string(font, Vector2(p2_cx - step - ks * 0.5, legend_y), "Interact",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, ic)
+	draw_string(font, Vector2(p2_cx - ks * 0.5, legend_y), "Action",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 17, ac)
+
+	var anc_y: float = legend_y  # unused offset kept for div_y calc below
+
+	# --- Divider ---
+	var div_y: float = anc_y + 36.0
+	draw_line(Vector2(vp.x * 0.08, div_y), Vector2(vp.x * 0.92, div_y), border_color, 1.0)
+
+	# --- Context table ---
+	var tx1: float = vp.x * 0.08   # State column
+	var tx2: float = vp.x * 0.32   # Direction column
+	var tx3: float = vp.x * 0.55   # Interact column
+	var tx4: float = vp.x * 0.76   # Action column
+	var tr_h: float = 28.0
+	var th_y: float = div_y + 20.0
+
+	# Column headers — colored to match key boxes.
+	draw_string(font, Vector2(tx1, th_y), "State",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 19, subtitle_color)
+	draw_string(font, Vector2(tx2, th_y), "Direction",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 19, dir_key_color.lerp(Color(1,1,1,1), 0.5))
+	draw_string(font, Vector2(tx3, th_y), "Interact  (E / ↵)",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 19, ic)
+	draw_string(font, Vector2(tx4, th_y), "Action  (Q / /)",
+		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 19, ac)
+
+	# Table rows: [state, direction, interact, action].
+	var rows: Array = [
+		["On deck",      "Move",                  "Board station",  "—"],
+		["Ashore",       "Move",                  "Board station",  "Dig"],
+		["At Wheel",     "Steer · ↑↓ = Anchor",   "Leave station",  "Bridge"],
+		["At Sails",     "Raise / lower",          "Leave station",  "Beat tap"],
+		["At Cabin",     "Browse map",             "Leave station",  "Mark / unmark"],
 	]
-	var rows_p2: Array[String] = [
-		"P2  (Arrow cluster)",
-		"Steer         ← / →",
-		"Sails         ↑ / ↓",
-		"Beat tap      /",
-		"Board/leave   Enter",
-		"Anchor        Numpad 0",
-	]
+	for i in range(rows.size()):
+		var row: Array = rows[i]
+		var ry: float = th_y + (i + 1) * tr_h + 4.0
+		var rc: Color = item_color if i % 2 == 0 else subtitle_color
+		draw_string(font, Vector2(tx1, ry), row[0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, rc)
+		draw_string(font, Vector2(tx2, ry), row[1], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18, rc)
+		draw_string(font, Vector2(tx3, ry), row[2], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18,
+			ic if row[2] != "—" else disabled_color)
+		draw_string(font, Vector2(tx4, ry), row[3], HORIZONTAL_ALIGNMENT_LEFT, -1.0, 18,
+			ac if row[3] != "—" else disabled_color)
 
-	for i in range(rows_p1.size()):
-		var c1: Color = title_color if i == 0 else item_color
-		var c2: Color = title_color if i == 0 else item_color
-		var sz1: int  = 24 if i == 0 else 22
-		var sz2: int  = 24 if i == 0 else 22
-		var y: float = start_y + i * row_h
-		draw_string(font, Vector2(col1_x, y), rows_p1[i],
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, sz1, c1)
-		draw_string(font, Vector2(col2_x, y), rows_p2[i],
-			HORIZONTAL_ALIGNMENT_LEFT, -1.0, sz2, c2)
-
-	var shared_y: float = start_y + rows_p1.size() * row_h + 12.0
-	draw_string(font, Vector2(col1_x, shared_y), "Shared",
-		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 24, title_color)
-	draw_string(font, Vector2(col1_x, shared_y + row_h), "Cabin (map)   walk to the cabin",
-		HORIZONTAL_ALIGNMENT_LEFT, -1.0, 22, item_color)
-
+	# Back hint.
 	var back: String = "Press any action key to go back"
 	var bs: Vector2 = font.get_string_size(back, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 18)
-	draw_string(font, Vector2((vp.x - bs.x) * 0.5, vp.y - 28.0),
+	draw_string(font, Vector2((vp.x - bs.x) * 0.5, vp.y - 22.0),
 		back, HORIZONTAL_ALIGNMENT_CENTER, -1.0, 18, disabled_color)
 
 
