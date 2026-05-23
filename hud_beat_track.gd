@@ -157,7 +157,6 @@ func _draw_markers(tx: float, ty: float) -> void:
 
 	var my: float = ty + marker_margin
 	var mh: float = track_height - marker_margin * 2.0
-	var cy: float = ty + track_height * 0.5
 
 	# Loop one extra beat beyond the visible area so the next marker is always
 	# pre-loading off-screen right and slides in smoothly rather than popping.
@@ -212,10 +211,10 @@ func _draw_impulse_bar(bx: float, ty: float, bar_h: float) -> void:
 
 func _draw_beat_counter(bx: float, ty: float, _bar_h: float) -> void:
 	var font: Font = ThemeDB.fallback_font
-	var size: int = 16
+	var font_sz: int = 16
 	var text: String = "×%d" % _ship.beat_count
-	var t_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, size)
+	var t_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, font_sz)
 	var pos: Vector2 = Vector2(bx + impulse_bar_width * 0.5 - t_size.x * 0.5, ty - 4.0)
 	var c: Color = impulse_bar_color
 	c.a = _alpha * 0.9
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, size, c)
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, font_sz, c)

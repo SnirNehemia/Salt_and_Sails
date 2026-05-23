@@ -170,6 +170,10 @@ signal ship_sunk
 # velocity curve so taps feel like a push rather than a lurch.
 @export var beat_impulse_smooth_s: float = 0.10
 
+# Bonus impulse given when the bow exits the irons cone successfully
+# (RHYTHM → EXITING). Expressed as a fraction of one base beat impulse.
+@export var exit_boost_factor: float = 0.5
+
 # --- Tack runtime state ---
 
 var _tack_timer: float = 0.0   # countdown during COUNTDOWN phase
@@ -216,15 +220,17 @@ func _ready() -> void:
 		sails.beat_tapped.connect(_on_beat_tapped)
 
 
-# Returns 0..1 fill progress for the COUNTDOWN ring in hud_sails.gd.
-# Returns 0 for all other states (no ring drawn outside countdown).
+# Returns 0..1 fill for the COUNTDOWN ring. Reaches 1.0 exactly when the
+# first beat fires (end of COUNTDOWN + one beat_tempo_s into RHYTHM), so the
+# ring closing is visually in sync with the first beat hit.
 func get_tack_progress() -> float:
-	if tack_state != TackState.COUNTDOWN:
+	if tack_state == TackState.READY or tack_state == TackState.EXITING or tack_state == TackState.FAILED:
 		return 0.0
+	if beat_count > 0:
+		return 1.0
 	var duration: float = _wind.countdown_duration_s if _wind != null else 1.5
-	if duration <= 0.0:
-		return 0.0
-	return clampf(1.0 - _tack_timer / duration, 0.0, 1.0)
+	var max_beats: float = duration / maxf(beat_tempo_s, 0.001) + 1.0
+	return clampf(1.0 - beats_to_next_beat / max_beats, 0.0, 1.0)
 
 
 func _on_beat_tapped(_player: Node) -> void:
@@ -263,10 +269,10 @@ func _process_beat_hit() -> void:
 
 func _transition_to_exiting() -> void:
 	tack_state = TackState.EXITING
-	# No accumulated impulse to apply — each beat already fired immediately.
 	_grace_timer = _wind.grace_duration_s if _wind != null else 1.5
 	beat_window_open = false
 	beats_to_next_beat = 9999.0
+	_pending_impulse += exit_boost_factor * beat_impulse_base * ship_length
 
 
 func _transition_to_failed() -> void:
@@ -479,6 +485,9 @@ func _physics_process(delta: float) -> void:
 					if in_cone:
 						tack_state = TackState.COUNTDOWN
 						_tack_timer = _wind.countdown_duration_s
+						beat_count = 0
+						_beat_n = 0
+						accumulated_impulse = 0.0
 				TackState.COUNTDOWN:
 					_tack_timer -= delta
 					# Keep markers visible and approaching during the lead-in.

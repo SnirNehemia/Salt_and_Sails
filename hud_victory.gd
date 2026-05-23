@@ -146,7 +146,7 @@ func _draw_toast() -> void:
 
 
 func _format_time(seconds: float) -> String:
-	var m: int = int(seconds) / 60
+	var m: int = int(seconds / 60.0)
 	var s: int = int(seconds) % 60
 	return "%d:%02d" % [m, s]
 

@@ -141,8 +141,9 @@ func _draw() -> void:
 	# Reset transform for the un-transformed overlay drawings below.
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# --- Layer 2: countdown ring (COUNTDOWN phase only) ---
-	if _ship != null and _ship.tack_state == Ship.TackState.COUNTDOWN:
+	# --- Layer 2: countdown ring (COUNTDOWN + first beat of RHYTHM) ---
+	if _ship != null and (_ship.tack_state == Ship.TackState.COUNTDOWN \
+			or (_ship.tack_state == Ship.TackState.RHYTHM and _ship.beat_count == 0)):
 		var ring_fill: float = _ship.get_tack_progress()
 		if ring_fill > 0.0:
 			var start_a: float = -PI * 0.5  # Top of the circle.

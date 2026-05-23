@@ -34,7 +34,6 @@ var _shake_offset: Vector2 = Vector2.ZERO
 
 var _ship: Node2D = null
 var _anchor: Node = null
-var _players: Array = []
 
 
 func shake(magnitude: float) -> void:

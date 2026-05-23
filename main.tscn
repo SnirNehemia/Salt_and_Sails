@@ -29,13 +29,14 @@ script = ExtResource("11_camera")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
-[node name="IronsOverlay" type="ColorRect" parent="HUD"]
+[node name="IronsOverlay" type="Control" parent="HUD"]
+layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0, 0, 0, 0)
+mouse_filter = 2
 script = ExtResource("7_irons_overlay")
 
 [node name="SailsVisual" type="Node2D" parent="HUD"]

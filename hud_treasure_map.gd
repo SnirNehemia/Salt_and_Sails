@@ -138,9 +138,9 @@ func _draw_fit(tex: Texture2D, area: Rect2, greyscale: bool) -> Rect2:
 
 func _draw_header(panel: Rect2, text: String) -> void:
 	var font: Font = ThemeDB.fallback_font
-	var size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, header_size)
+	var text_sz: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, header_size)
 	var pos: Vector2 = Vector2(
-		panel.position.x + (panel.size.x - size.x) * 0.5,
+		panel.position.x + (panel.size.x - text_sz.x) * 0.5,
 		panel.position.y - 6.0
 	)
 	var c: Color = header_color
@@ -170,9 +170,9 @@ func _draw_found_marks(dst_rect: Rect2, tex_size: Vector2) -> void:
 
 func _draw_placeholder(area: Rect2, text: String) -> void:
 	var font: Font = ThemeDB.fallback_font
-	var size: int = 24
-	var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, size)
+	var font_sz: int = 24
+	var text_size: Vector2 = font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, font_sz)
 	var pos: Vector2 = area.position + (area.size - text_size) * 0.5 + Vector2(0, text_size.y * 0.5)
 	var c: Color = placeholder_color
 	c.a *= _alpha
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, size, c)
+	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, font_sz, c)
