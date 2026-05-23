@@ -102,17 +102,21 @@ func _draw() -> void:
 		_draw_placeholder(inner, "NO MAP" if not showing_world else "NO WORLD")
 		return
 
-	_draw_fit(tex, inner, greyscale)
+	var dst_rect: Rect2 = _draw_fit(tex, inner, greyscale)
+
+	# On the world map view, overlay found-mark circles at their world coords.
+	if showing_world:
+		_draw_found_marks(dst_rect, tex.get_size())
 
 
-func _draw_fit(tex: Texture2D, area: Rect2, greyscale: bool) -> void:
+func _draw_fit(tex: Texture2D, area: Rect2, greyscale: bool) -> Rect2:
 	# Fit the texture so its LARGEST dimension exactly matches the area's
 	# (square) side. Aspect ratio preserved → no stretch. The shorter
 	# dimension is letterboxed (centered). Non-integer scale; texture_
 	# filter is NEAREST so pixel art still reads crisp.
 	var tex_size: Vector2 = tex.get_size()
 	if tex_size.x <= 0.0 or tex_size.y <= 0.0:
-		return
+		return Rect2()
 	var max_tex_dim: float = maxf(tex_size.x, tex_size.y)
 	var area_min: float = minf(area.size.x, area.size.y)
 	var fit_scale: float = area_min / maxf(max_tex_dim, 0.0001)
@@ -129,6 +133,8 @@ func _draw_fit(tex: Texture2D, area: Rect2, greyscale: bool) -> void:
 	if greyscale:
 		draw_rect(dst_rect, Color(0.55, 0.52, 0.48, 0.72 * _alpha), true)
 
+	return dst_rect
+
 
 func _draw_header(panel: Rect2, text: String) -> void:
 	var font: Font = ThemeDB.fallback_font
@@ -140,6 +146,26 @@ func _draw_header(panel: Rect2, text: String) -> void:
 	var c: Color = header_color
 	c.a *= _alpha
 	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, -1.0, header_size, c)
+
+
+func _draw_found_marks(dst_rect: Rect2, tex_size: Vector2) -> void:
+	# Project world-space found-mark positions onto the rendered texture rect
+	# and draw bold gold circles. Only called on the world-map view.
+	if _world_map == null or tex_size.x <= 0.0 or tex_size.y <= 0.0:
+		return
+	var tile_sz: float = _world_map.tile_size
+	if tile_sz <= 0.0:
+		return
+	# fit_scale is the uniform px→screen scalar used by _draw_fit.
+	var fit_scale: float = dst_rect.size.x / tex_size.x
+	for mark_world_pos in _world_map.found_mark_positions:
+		var px: Vector2 = mark_world_pos / tile_sz
+		var sp: Vector2 = dst_rect.position + px * fit_scale
+		if dst_rect.has_point(sp):
+			# Outer glow ring.
+			draw_arc(sp, 6.0, 0.0, TAU, 20, Color(0.0, 0.0, 0.0, 0.5 * _alpha), 2.0)
+			# Solid gold fill circle.
+			draw_circle(sp, 4.5, Color(1.0, 0.88, 0.2, _alpha))
 
 
 func _draw_placeholder(area: Rect2, text: String) -> void:

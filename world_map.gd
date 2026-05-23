@@ -66,10 +66,12 @@ var _sprite: Sprite2D = null
 var _spawn_world_pos: Vector2 = Vector2.ZERO
 var _spawn_found: bool = false
 
-# Treasure marker (magenta pixel) position, if any was painted. Read by
-# dig_station.gd to gate dig progress on proximity.
-var _treasure_world_pos: Vector2 = Vector2.ZERO
-var _treasure_found: bool = false
+# Treasure markers (magenta pixels). All positions collected; multiple allowed.
+# M7.0: world_map tracks collection state and found-mark positions for the
+# cabin map overlay.
+var treasure_positions: Array[Vector2] = []
+var found_mark_positions: Array[Vector2] = []   # world-space dig positions
+var _treasures_collected: Array[bool] = []
 
 # Whirlpool marker (cyan pixel) positions. WorldMap spawns a Whirlpool node
 # at each recorded position after loading.
@@ -117,14 +119,41 @@ func get_world_bounds() -> Rect2:
 	return _bounds
 
 
-# World position of the buried treasure tile, or Vector2.ZERO if no
-# magenta marker exists. Always check has_treasure() first.
-func get_treasure_pos() -> Vector2:
-	return _treasure_world_pos
-
-
 func has_treasure() -> bool:
-	return _treasure_found
+	return treasure_positions.size() > 0
+
+
+func get_treasure_positions() -> Array[Vector2]:
+	return treasure_positions
+
+
+func get_treasures_total() -> int:
+	return treasure_positions.size()
+
+
+func get_treasures_collected_count() -> int:
+	var n: int = 0
+	for c in _treasures_collected:
+		if c:
+			n += 1
+	return n
+
+
+func is_treasure_collected(idx: int) -> bool:
+	if idx < 0 or idx >= _treasures_collected.size():
+		return true
+	return _treasures_collected[idx]
+
+
+# Called by player.gd on dig completion. Records the digger's world position
+# as a found mark (rendered on the cabin world-map view).
+func mark_treasure_collected(idx: int, digger_world_pos: Vector2) -> void:
+	if idx < 0 or idx >= _treasures_collected.size():
+		return
+	if _treasures_collected[idx]:
+		return  # already collected — ignore duplicate calls
+	_treasures_collected[idx] = true
+	found_mark_positions.append(digger_world_pos)
 
 
 # Treasure-map fragment texture for the Cabin HUD. Null if no fragment
@@ -182,7 +211,8 @@ func _load_world() -> void:
 	_terrain_grid = []
 	var unknown_count: int = 0
 	_spawn_found = false
-	_treasure_found = false
+	treasure_positions.clear()
+	found_mark_positions.clear()
 	for y in range(_grid_height):
 		var row: Array = []
 		for x in range(_grid_width):
@@ -199,11 +229,9 @@ func _load_world() -> void:
 				render_image.set_pixel(x, y, PALETTE_DEEP_WATER)
 				terrain = Terrain.DEEP_WATER
 			elif key == treasure_key:
-				# Treasure marker: record world position (first one wins),
-				# render as sand so the magenta pixel disappears in-game.
-				if not _treasure_found:
-					_treasure_world_pos = Vector2((x + 0.5) * tile_size, (y + 0.5) * tile_size)
-					_treasure_found = true
+				# Treasure marker: collect ALL magenta pixels (M7.0 multi-X).
+				# Render as sand so the dot disappears in-game.
+				treasure_positions.append(Vector2((x + 0.5) * tile_size, (y + 0.5) * tile_size))
 				render_image.set_pixel(x, y, PALETTE_SAND)
 				terrain = Terrain.SAND
 			elif key == whirlpool_key:
@@ -219,6 +247,10 @@ func _load_world() -> void:
 			row.append(terrain)
 		_terrain_grid.append(row)
 
+	# Build the per-treasure collected state (all false on fresh load).
+	_treasures_collected.resize(treasure_positions.size())
+	_treasures_collected.fill(false)
+
 	if unknown_count > 0:
 		push_warning(
 			"World PNG has %d pixels with colors that don't match any palette entry. " % unknown_count
@@ -233,10 +265,10 @@ func _load_world() -> void:
 		print("  Spawn marker found at %s" % _spawn_world_pos)
 	else:
 		print("  No spawn marker — ship will spawn at world center.")
-	if _treasure_found:
-		print("  Treasure marker found at %s" % _treasure_world_pos)
+	if treasure_positions.size() > 0:
+		print("  Treasure markers found: %d" % treasure_positions.size())
 	else:
-		print("[WorldMap] No treasure marker (#ff00ff) in world PNG — dig will stay inactive.")
+		print("[WorldMap] No treasure markers (#ff00ff) in world PNG — dig will stay inactive.")
 	print("  Whirlpool markers found: %d" % whirlpool_positions.size())
 
 

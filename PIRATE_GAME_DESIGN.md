@@ -581,9 +581,276 @@ M6.5 — HUD HP bar.
 M6.6 — Sprite degradation (color shift + listing) at the three thresholds.
 M6.7 — Damage feedback polish (camera shake, sprite white-flash, HUD pulse).
 
-**M7 — Juice & polish pass**
-Camera shake on impact, screen feedback, simple SFX hooks, a title screen,
-3-treasure map. Now it's a vertical slice.
+**M7 — Vertical slice: rhythmic tack + multi-treasure + title screen**
+
+Turns the game from "tech demo" into "thing you can hand to a friend." 
+Three coordinated changes:
+  1. Multi-X support (small): a fragment can hold multiple X marks; 
+     victory fires only when all are dug.
+  2. Tack rhythm rework (the centerpiece, real mechanic change): the 
+     single-tap throw becomes a sustained beat pattern.
+  3. Title screen subsystem: menu + controls + map select + first-run 
+     how-to.
+  4. Audio stub hooks (cosmetic): named function calls at every audible
+     event, no playback yet. Sets up the M8 audio pass.
+
+Sub-milestones ordered by dependency and risk. M7.1 is the only one
+with real feel risk — budget 60%+ of milestone time there.
+
+---
+
+**M7.0 — Multi-X + auto-mark [SHIPPED 2026-05-23]**
+
+- `world_map.gd` collects ALL `#ff00ff` magenta pixels into
+  `treasure_positions: Array[Vector2]`. Per-index collected state
+  (`_treasures_collected[]`) + `found_mark_positions[]` (world-space
+  dig locations). New API: `mark_treasure_collected(idx, pos)`,
+  `is_treasure_collected(idx)`, `get_treasures_total()`,
+  `get_treasures_collected_count()`.
+- `player.gd`: `_dig_target_index` replaces the old `_collected` flag.
+  `_update_dig` scans all uncollected treasures each frame and locks
+  onto the nearest within `dig_distance`. On completion: marks the
+  index in WorldMap, resets progress, emits `treasure_collected`.
+  Switching targets mid-dig resets progress cleanly.
+- `hud_victory.gd`: counts signals from both players against the total
+  from WorldMap. Non-final collections → 1.5 s toast banner
+  "Treasure N / T" at top of screen, no pause. Final collection →
+  full victory overlay showing "N / N found · M:SS" + retry.
+- `hud_treasure_map.gd`: world-map view projects `found_mark_positions`
+  (world → PNG pixel → panel pixel) and draws bold gold circles.
+  Fragment view is a pure PNG clue — no overlays, ever.
+- Bug fix: `_walk_ashore` now detects when the player landed on an
+  unwalkable tile (water) and allows free movement to escape.
+
+Design decisions locked in this session:
+- Fragment = pure visual clue only. No overlays on the fragment.
+- World map = terrain only + found marks after each dig. No X overlays.
+- One fragment per map (multi-fragment = M8+). Fragment file is
+  configured via WorldMap's `treasure_map_path` export in the inspector.
+  Any PNG is valid — no required naming convention.
+
+NOT in M7.0: auto-removing Xs on dig, fragment-to-fragment unlock
+graph, multi-fragment authoring, multi-world (all deferred to M8).
+
+---
+
+**M7.1 — Tack rhythm rework (the design centerpiece)**
+
+Replaces M4.5's single-tap throw with a sustained-rhythm tack. The
+steerer commits the heading and owns the exit; the sail handler 
+performs a beat pattern under pressure; failure is hard.
+
+State machine (replaces M4.5's TackState):
+  READY → COUNTDOWN → RHYTHM → EXITING / FAILED
+
+  READY      bow outside irons cone, no tack active.
+  COUNTDOWN  bow inside cone; 1.5s yellow countdown (preserved from
+             M4.5). Sail handler readies.
+  RHYTHM     beats fire at fixed tempo. Sail handler taps Q (P1) / 
+             `/` (P2) within ±beat_window_s of each beat.
+  EXITING    steerer rotates bow out of cone → tack completes. Apply 
+             accumulated impulse + 1.5s alignment grace (per M4.5).
+  FAILED     sail handler missed a beat. Apply accumulated impulse,
+             NO grace, apply -20% speed penalty, drop to irons (5% 
+             alignment).
+
+Reward (the heart of the mechanic):
+- Each successful beat adds an impulse following a DIMINISHING-RETURNS
+  curve. Default: `beat_impulse(n) = base * (falloff ^ (n / 2))` with
+  falloff = 0.5 (halves every 2 beats).
+- `beat_impulse_falloff` is the SINGLE MOST IMPORTANT TUNING DIAL in
+  the milestone. Surface as `@export float` at top of script. Tune by
+  feel.
+- Calibrate `beat_impulse_base` so 3 successful beats ≈ M4.5's old 
+  max throw impulse. Players who tap-and-exit-quickly should get 
+  roughly the old experience; longer tacks add tapering bonus.
+
+Visual feedback — NEW beat track HUD:
+- Horizontal beat track at top of shared screen (NOT the corner ring 
+  — that was a single-window indicator; we need continuous tempo).
+- Beat markers slide right-to-left into a vertical "hit zone" line.
+- Hit → marker bursts green + beat counter increments.
+- Miss → marker bursts red + state transitions to FAILED.
+- Cumulative impulse meter beside the track shows the diminishing 
+  curve filling up — this is the STEERER's signal for "exit now?".
+- M4.5's corner ring is repurposed for the COUNTDOWN phase only. 
+  Once beats start, ring fades and beat track takes over.
+- M4.5's sail-icon verdict pulse + ambient wind tilt are preserved.
+
+Steerer's role (no new input):
+- Same wheel control. Bow rotation out of cone = tack release.
+- Decision is internal: "is the next beat worth the risk?" — driven 
+  by diminishing returns + partner's apparent confidence.
+
+Tunables (surface at top of script):
+  countdown_duration_s     = 1.5
+  beat_tempo_s             = 0.4      # ~150 BPM
+  beat_window_s            = 0.15     # ± tolerance per beat
+  beat_impulse_base        = TBD by feel
+  beat_impulse_falloff     = 0.5      # ⭐ headline dial
+  fail_speed_penalty_pct   = 0.20
+  fail_alignment           = 0.05     # existing irons floor
+  grace_alignment          = 0.8      # per M4.5
+  grace_duration_s         = 1.5      # per M4.5
+
+Co-op design check (CONFIRM before coding):
+- Sail handler stays at the sail station throughout. They tap in 
+  rhythm; no movement required during a tack.
+- Steerer at wheel, rotating bow toward then away from wind, 
+  watching the impulse meter.
+- "Drop sails before tack for bigger impulse" decision from M4.5: 
+  defer to feel-test. Sail-level modulation of per-beat impulse may
+  preserve it; may not be needed if the rhythm itself is enough 
+  decision surface.
+- Keyboard rollover: sail handler taps Q stationary at station; 
+  steerer holds direction keys. No collision.
+
+Feel targets to watch in playtest:
+- Does "exit now?" feel like a real choice, or do players always exit 
+  at the same beat count? (Bad: curve too shallow OR too sharp.)
+- Does the steerer feel like an active partner, or just "the person 
+  who eventually turns the wheel"?
+- Does the sail handler feel performance (nailed a long run!) or 
+  labor (mashing Q)?
+- Is -20% + irons painful enough to make the rhythm feel risky?
+- Is the beat track readable, or does it compete with rocks/treasure
+  for visual attention?
+
+NOT in M7.1:
+- Sail-level scaling of per-beat impulse (defer to feel-test).
+- Variable beat tempo within one tack.
+- Per-player rhythm difficulty / accessibility options.
+- Visual juice beyond the beat track + verdict flashes (camera, 
+  particles, etc. come in M7.6 audio pass + later art pass).
+
+---
+
+**M7.2 — Title screen + main menu**
+
+First UI flow above gameplay.
+
+- Splash screen with title (text only, placeholder).
+- Main menu: Start / Map Select / Controls / Quit.
+- Navigation grammar: EITHER player's direction keys move selection.
+  EITHER player's interact (E or `.`) confirms. No "both players 
+  must confirm" gate in v1 — couch coordination handles it.
+
+NOT in M7.2: settings/options, volume, key rebinding (defer to art 
+pass), profile saving, leaderboards.
+
+---
+
+**M7.3 — Map select**
+
+Loads PNGs from `assets/maps/`, displays visually.
+
+- Each map: rendered thumbnail (upscaled PNG, ~200×150, 
+  nearest-neighbor — preserves pixel art, no smoothing) + filename 
+  underneath.
+- Horizontal scrolling list (start simple; grid is a later polish).
+- Direction keys navigate; interact confirms.
+- Confirmed selection launches gameplay with that map.
+
+NOT in M7.3: descriptions, difficulty, completion tracking, sorting.
+
+---
+
+**M7.4 — Controls reference screen**
+
+Static screen reachable from main menu.
+
+- Layout: stylized keyboard image with P1 keys and P2 keys 
+  highlighted in two distinct colors; station names labeled where 
+  the relevant key is.
+- Cheapest fallback if keyboard graphic is too much work: two text 
+  columns ("Player 1: WASD = move, E = interact, Q = action" + 
+  same for P2).
+- Interact returns to menu.
+
+---
+
+**M7.5 — First-run how-to-play**
+
+ONE static screen, auto-shown the first time the game launches.
+
+- Persist a flag in Godot's `user://` config (`first_run_done = true`).
+  Subsequent launches skip this screen entirely.
+- Content: controls reference (reuse M7.4 layout) + ONE sentence per 
+  station:
+    "Wheel: steer the ship."
+    "Sails: control speed (more sail = more wind power)."
+    "Cabin: read the map and track found treasure."
+    "Dig: collect treasure when you're close and slow."
+- Any key dismisses.
+
+NOT in M7.5: always-available-from-menu version, multi-screen tour, 
+in-game scripted tutorial.
+
+---
+
+**M7.6 — Audio stub hooks**
+
+Cosmetic pass. Audit every place a sound *would* play; add a named 
+hook function call (`audio.play("tack_beat_hit")`, etc.) that 
+currently does nothing. Makes the M8 audio pass a mechanical drop-in.
+
+Initial hook list (Sonnet should audit and add more):
+- Tack: beat-hit, beat-miss, countdown-tick, tack-success-exit, 
+  tack-fail-exit.
+- Treasure: dig-start, dig-tick, dig-complete, treasure-found-toast,
+  victory-fanfare.
+- Damage: rock-hit, sand-impact, reef-tick, hp-critical-pulse, 
+  game-over.
+- Sailing: sail-raise, sail-lower, anchor-drop, anchor-catch, 
+  anchor-raise, slingshot-release.
+- UI: menu-navigate, menu-confirm, menu-back, splash-in, 
+  toast-appear.
+
+Acceptance: every audible event has a single-point hook ready.
+
+---
+
+**Sub-milestone dependency order**
+
+M7.0 → M7.1 → M7.2 → M7.3 → M7.4 → M7.5 → M7.6.
+
+Each independently playable and testable. M7.1 is by far the largest;
+all others should ship quickly.
+
+---
+
+**NOT in M7 (deferred)**
+
+- Fragment dependency graph + multi-fragment + multi-world system 
+  (the full Fragment_AA_BB_CC naming convention) — moves to M8.
+- Real audio assets (M8 audio pass).
+- Real art / sprites (post-M8 art pass).
+- Settings / options menu, volume, key rebinding UI.
+- Per-X identification on dig — the X-stays-visible + auto-mark 
+  ambiguity is intentional communication friction.
+- Multi-screen tutorial, interactive onboarding.
+
+---
+
+**Tunables registry (for fast feel iteration)**
+
+  # Tack rhythm — the active feel-test surface
+  countdown_duration_s          = 1.5
+  beat_tempo_s                  = 0.4
+  beat_window_s                 = 0.15
+  beat_impulse_base             = TBD
+  beat_impulse_falloff          = 0.5    # ⭐ headline dial
+  fail_speed_penalty_pct        = 0.20
+
+  # Multi-X
+  toast_duration_s              = 1.5
+  mark_sprite_size_px           = 12
+  x_alpha_after_dig             = 1.0    # stays visible
+  mark_contrast_boost           = TBD    # so mark > X visually
+
+  # Title screen
+  splash_duration_s             = 1.0
+  menu_navigate_repeat_s        = 0.2
 
 **M8+ — (later) art pass, then cannons & enemies.**
 

@@ -42,7 +42,8 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M7 — awaiting design discussion. M6 complete and playtested: HP system, rock collision, whirlpools, hull degradation visuals, cabin-gated HP bar, camera punch on rock hit.
+**Current milestone:** M7.1 — Tack rhythm rework (see PIRATE_GAME_DESIGN.md §M7.1)
+M7.0 shipped 2026-05-23.
 
 ---
 

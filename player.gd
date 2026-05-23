@@ -54,7 +54,8 @@ var is_ashore: bool = false
 # Dig state (only meaningful while ashore + not at a station).
 var dig_progress: float = 0.0
 var dig_active: bool = false
-var _collected: bool = false
+# Index into world_map.treasure_positions currently being dug (-1 = none).
+var _dig_target_index: int = -1
 
 @onready var _visual: Polygon2D = $Visual
 @onready var _collision: CollisionShape2D = $CollisionShape2D
@@ -143,12 +144,15 @@ func _walk_ashore(input: Vector2, delta: float) -> void:
 		# Still check if we're stepping back onto the bridge to re-board.
 		_maybe_reembark()
 		return
+	# If the player somehow landed on an unwalkable tile (e.g. disembarked
+	# just before the sand starts), let them move freely until they escape.
+	var stuck: bool = not _is_walkable(global_position)
 	# Per-axis check so we slide along blocked edges.
 	var next_x: Vector2 = global_position + Vector2(step.x, 0)
-	if _is_walkable(next_x):
+	if stuck or _is_walkable(next_x):
 		global_position.x = next_x.x
 	var next_y: Vector2 = global_position + Vector2(0, step.y)
-	if _is_walkable(next_y):
+	if stuck or _is_walkable(next_y):
 		global_position.y = next_y.y
 	_maybe_reembark()
 
@@ -243,27 +247,51 @@ func _reparent_to_ship() -> void:
 	# Reset dig state on re-board so progress doesn't persist on-ship.
 	dig_progress = 0.0
 	dig_active = false
-	_collected = false
+	_dig_target_index = -1
 
 
 # --- On-land dig ---
 
 func _update_dig(delta: float) -> void:
-	if _collected or _world_map == null:
+	if _world_map == null or not _world_map.has_treasure():
 		dig_active = false
 		return
-	if not _world_map.has_treasure():
-		dig_active = false
-		return
+
 	var holding: bool = Input.is_action_pressed(input_prefix + "_tack")
-	var d: float = global_position.distance_to(_world_map.get_treasure_pos())
 	var on_sand: bool = _world_map.get_terrain_at(global_position) == WorldMap.Terrain.SAND
-	dig_active = holding and on_sand and d < dig_distance
-	if dig_active:
-		dig_progress = clampf(dig_progress + delta / dig_duration, 0.0, 1.0)
-		if dig_progress >= 1.0:
-			_collected = true
-			treasure_collected.emit(self)
+
+	if not holding or not on_sand:
+		dig_active = false
+		return
+
+	# Find the nearest uncollected treasure within dig_distance.
+	var best_idx: int = -1
+	var best_dist: float = dig_distance
+	for i in range(_world_map.treasure_positions.size()):
+		if _world_map.is_treasure_collected(i):
+			continue
+		var d: float = global_position.distance_to(_world_map.treasure_positions[i])
+		if d < best_dist:
+			best_dist = d
+			best_idx = i
+
+	if best_idx == -1:
+		dig_active = false
+		return
+
+	# Reset progress if we switched to a different treasure.
+	if best_idx != _dig_target_index:
+		dig_progress = 0.0
+		_dig_target_index = best_idx
+
+	dig_active = true
+	dig_progress = clampf(dig_progress + delta / dig_duration, 0.0, 1.0)
+	if dig_progress >= 1.0:
+		_world_map.mark_treasure_collected(_dig_target_index, global_position)
+		_dig_target_index = -1
+		dig_progress = 0.0
+		dig_active = false
+		treasure_collected.emit(self)
 
 
 # --- Drawing ---
@@ -273,7 +301,7 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	if not is_ashore or _collected:
+	if not is_ashore:
 		return
 	# Zone circle shows only while actively digging.
 	if dig_active:
