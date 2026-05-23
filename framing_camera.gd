@@ -23,9 +23,34 @@ extends Camera2D
 @export var swing_lead_ref_speed: float = 150.0
 @export var swing_zoom_padding: float = 120.0
 
+# Camera shake (M5.6.3). One-shot jolt called from anchor.gd's _do_catch().
+# `shake(magnitude)` sets `_shake_offset` to a random unit vector × mag;
+# each frame the offset is applied via the built-in `offset` property and
+# lerped back to zero at `shake_decay_rate`. Using `offset` (not
+# global_position) means the framing lerp doesn't chase the shake.
+@export var shake_decay_rate: float = 15.0
+
+var _shake_offset: Vector2 = Vector2.ZERO
+
 var _ship: Node2D = null
 var _anchor: Node = null
 var _players: Array = []
+
+
+func shake(magnitude: float) -> void:
+	var angle: float = randf() * TAU
+	_shake_offset = Vector2(cos(angle), sin(angle)) * magnitude
+
+
+# Directional camera jolt — same `_shake_offset` state and decay loop as
+# shake(), but the offset is set along the supplied direction instead of
+# randomly. Used by anchor.gd on release so the jolt reads as "ship flung
+# in this direction." Falls back to a random shake if direction is ~zero.
+func punch(direction: Vector2, magnitude: float) -> void:
+	if direction.length_squared() < 0.0001:
+		shake(magnitude)
+		return
+	_shake_offset = direction.normalized() * magnitude
 
 
 func _ready() -> void:
@@ -91,3 +116,8 @@ func _process(delta: float) -> void:
 	var step: float = clampf(smooth_rate * delta, 0.0, 1.0)
 	global_position = global_position.lerp(centroid, step)
 	zoom = zoom.lerp(Vector2(z, z), step)
+
+	# Apply the catch-shake on top of the lerped framing via the built-in
+	# `offset` property so the lerp toward centroid doesn't chase it.
+	offset = _shake_offset
+	_shake_offset = _shake_offset.lerp(Vector2.ZERO, clampf(shake_decay_rate * delta, 0.0, 1.0))

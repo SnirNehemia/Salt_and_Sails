@@ -42,19 +42,13 @@ pixel-aware. Everything else describes the boat's character.
 | `deep_water_speed_multiplier` | `1.2` | unitless | When the ship's center is over deep water, both `max_speed` and `thrust` are multiplied by this. Open ocean = faster. Set to `1.0` to disable. |
 | `deep_water_turn_multiplier` | `0.7` | unitless | When in deep water, `max_turn_rate` is multiplied by this. < 1.0 = wider turn circles offshore, reinforcing "open-ocean = committed long sweeps". |
 
-### Hull banking (M5.6.1)
+### Hull banking — REMOVED (M5.6.3)
 
-Visual-only lean of the `HullVisual` subnode during a taut anchor swing.
-Spider-Man PS4-style "body lean into the turn." Magnitude scales with
-centripetal force (`v² / r`), saturating at `bank_max_radians`. Stations,
-players, anchor, bridge are unaffected (they're parented to `Ship`, not
-`HullVisual`).
-
-| Parameter | Default | Units | What it does |
-|---|---|---|---|
-| `bank_max_radians` | `0.26` | rad (~15°) | Peak hull tilt at saturation. |
-| `bank_rate` | `4.0` | rad / sec | How fast bank chases its target. Higher = snappier lean. |
-| `bank_ref_centripetal` | `80.0` | (px/sec)² / px | Centripetal value at which the bank saturates at its max. Lower = leans hard at low speed; higher = only fast swings lean. |
+Hull banking was a Spider-Man PS4 character-action affordance that
+conflicted with the §13 "heavy ship" brief. Deleted along with the
+tangential whip and soft spring rope. The `HullVisual` subnode remains
+in `ship.tscn` (inert; Hull and Bow are still its children) so future
+visual experiments can attach there without scene surgery.
 
 ---
 
@@ -370,120 +364,273 @@ then stow the bridge before sailing again.
 
 ---
 
-## Anchor (M5.6) — [`anchor.gd`](anchor.gd)
+## Anchor (M5.6.9 — Discrete sweet-spot tiers + bigger boost) — [`anchor.gd`](anchor.gd)
 
-Tethered maneuver tool. Deployed from the Wheel station:
-- **Sail gate:** the anchor gesture is only available when sails are
-  below `bite_sail_threshold`. Above that, holding S does nothing — no
-  ghost appears. (Forces a clean "fold sails first" commitment; no
-  ambiguous "drag" state.)
-- **Hold `_down` (S / ↓)** → enters AIMING; ghost anchor appears at
-  full `drop_distance` behind the stern. `_left/_right` (A/D or ←/→)
-  shifts the aim angle within `±aim_arc_degrees`. Steering is
-  **suppressed** during AIMING.
-- **Release `_down`** → drops the anchor at the aim point. Because
-  `drop_distance == rope_length`, the rope is taut on the very next
-  physics frame — the slingshot starts immediately.
-- **Press `_up` (W / ↑)** → mid-AIMING cancels (no drop); when
-  DEPLOYED, kicks off the RAISING animation (anchor lerps back to the
-  ship over `raise_duration`, then STOWED).
+Tethered maneuver tool. Phase 1 of the §13 "natural anchor" rewrite —
+replaces the M5.6.1/M5.6.2 Spider-Man PS4 mechanic (tangential whip,
+hull banking, damped spring rope, bite impulse) with a heavy ship
+committing to a timed catch and a clean rigid pin.
 
-While **DEPLOYED_BITTEN**, the rope is a one-sided **damped spring**
-(M5.6.2 — was a hard distance constraint pre-M5.6.2) at radius
-`rope_length` around the anchor's world position:
-- Ship can move freely INSIDE the circle (rope slack).
-- When the ship moves outside, a spring (`rope_stiffness`) pulls
-  inward and a **progressive damper** bleeds outward radial velocity.
-  The damper scales from `rope_damping` at zero stretch up to
-  `rope_hard_damp` at `rope_max_stretch` — so large fast stretches are
-  caught without position teleportation (which caused discrete "bumps").
-  The ship can briefly stretch the rope — that small "give" is the
-  spring's tactile feedback.
-- Slightly under-critical damping at low stretch → one tiny visible
-  bounce on brakes; hard stretches at high speed are absorbed cleanly.
-- Tangential velocity is preserved → slingshot arc.
-- **Natural rotation:** while the rope is taut AND the player isn't
-  actively steering, the hull lerps toward facing its velocity
-  direction at `swing_align_rate` — the bow tracks the swing arc.
-  Manual A/D at the wheel overrides this instantly.
-- Raising sails mid-swing adds thrust along heading → the constraint
-  absorbs the radial portion and keeps the tangential → faster orbit.
+Gesture (P1 wheel example; P2 mirrored on arrows):
+- **Sail gate:** anchor only available when sails are below
+  `bite_sail_threshold`. Above that, holding S does nothing — no ghost
+  appears. (Forces a "fold sails first" commitment.)
+- **Hold `_down` (S / ↓)** → AIMING. Ghost anchor at `drop_distance`
+  behind the stern. `_left/_right` shifts aim within ±`aim_arc_degrees`.
+  Steering is **suppressed** during AIMING.
+- **Release `_down`** → DEPLOYED_FLYING. Anchor sits at the aim point;
+  chain visibly sags. Ship coasts on current velocity for the full
+  `catch_delay_s` window (default 0.6s).
+- **At end of catch window** → DEPLOYED_BITTEN. Rigid constraint
+  engages, a fraction of the ship's *radial* velocity is killed
+  (`catch_velocity_loss_pct`, default 30%), the rope flashes white for
+  `tension_flash_duration`, and the camera shudders by
+  `catch_camera_shake` px.
+- **Press `_up` (W / ↑)** → during AIMING cancels; during FLYING aborts
+  the catch (anchor instantly stows, no animation); during BITTEN
+  starts the RAISING animation (lerps to ship over `raise_duration`).
 
-The brake (parking) behavior is the degenerate case of the same code:
-drop with near-zero tangential velocity → ship coasts radially into
-the rope and stops.
+While **DEPLOYED_BITTEN**, the rope is a **rigid distance pin with
+strict tangent projection** (Phase 2), land-aware:
+- Ship moves freely INSIDE the circle (rope slack — short-circuits the
+  constraint). This is what makes the brake/parking case work: at low
+  speed the ship stays within `_effective_rope_length` and just sits.
+- When ship moves outside, position is snapped to the rope circle and
+  ALL radial velocity (inward AND outward) is killed. Ship is locked
+  to the circle. Pure tangential motion — committed to the arc.
+- Land-safe: the snap is refused if it would put the ship on more
+  land samples than its current position has (uses
+  `ship._count_hull_samples_on_land`); in that case only the radial
+  velocity is killed, so the rope catches but doesn't yank the hull
+  onto rocks.
+- **Swing drag:** during BITTEN, ship.gd's `forward_drag` and
+  `lateral_drag` are both overridden by `swing_drag` (default 0.2).
+  The swing glides. Phase 3: drag also lerps smoothly back to its
+  normal value over `recovery_duration_s` after release.
+- **Muted wheel:** ship.gd scales both `max_turn_rate` and
+  `turn_accel` by `swing_wheel_responsiveness` (default 0.5) while
+  BITTEN. The wheel feels weaker AND slower → "committed to the arc."
+  After release, the multiplier lerps smoothly back to 1.0 over
+  `recovery_duration_s` (Phase 3 follow-through — no jolt at the
+  release boundary).
+- **Hull auto-rotation (M5.6.7 wheel = lean control):** the hull
+  lerps toward a target whose lean is `swing_align_lean_degrees +
+  steer * player_lean_authority_degrees` (default 12° + steer × 20°).
+  The wheel during BITTEN no longer rotates the bow in world frame
+  — it shifts the lean target inward (A) or outward (D) in rope
+  frame. Auto-rotation tracks the shifted target at full
+  `swing_align_rate = 2.0`. ship.gd skips the world-frame
+  wheel→angular_velocity update during BITTEN so the systems don't
+  double-count. M5.6.8: steer is multiplied by `sign(vel × outward)`
+  so A/D map to inward/outward consistently in physical space —
+  CCW orbits: A=inward, D=outward; CW orbits: A=outward, D=inward.
+- **Wind/sails still contribute:** thrust applied along the bow each
+  tick is projected against the rope direction by the strict tangent;
+  only the tangential component survives. Tail-on wind along the arc
+  → speed builds. Into-wind → swing decays faster. Free behaviour.
+- **Irons state machine stays suppressed** during BITTEN (sailing
+  player has full freedom during anchor work — no tack timing
+  penalty). BUT wind direction still affects thrust magnitude via the
+  outside-cone alignment formula: a swing whose bow heaves head-on
+  into the wind bleeds speed; a tail-on swing sustains. Without this,
+  alignment would be 1.0 always → the swing would orbit indefinitely
+  with any sail level (the bug fixed in M5.6.4 feel-test).
+
+The brake (parking) is the degenerate case: drop with near-zero
+tangential velocity → ship coasts radially into the rope and stops
+within `_effective_rope_length`. The slack-rope short-circuit keeps
+the strict-tangent rule from engaging here.
+
+**Phase 3 — The Release + Recovery (M5.6.5/6):**
+- W-press during BITTEN transitions to RAISING. Conservation of
+  tangential velocity is automatic: the strict-tangent constraint
+  guarantees the ship's velocity is purely tangential at that
+  moment, and the constraint simply stops applying.
+- **Heavy-release rotation (M5.6.7 live arc):** on W-press, the
+  bow exponentially chases the LIVE velocity direction each frame
+  (rate `release_track_rate = 5.0/sec`) for `release_snap_duration`
+  (0.6s). As velocity drifts during recovery — due to drag, residual
+  lateral velocity, etc. — the bow follows the drift, producing a
+  natural arc rather than a frozen-target snap. Player wheel input
+  during this window is overridden by the tracking; normal world-
+  frame wheel control resumes after.
+- **Recovery ramp:** `swing_factor` from `anchor.get_swing_factor()`
+  is `1.0` during BITTEN and lerps to `0.0` over `recovery_duration_s`
+  (1.5s default) after release. M5.6.6: `forward_drag` STAYS at
+  `swing_drag` for the entire recovery window (momentum carries),
+  while `lateral_drag` lerps smoothly back to normal (hull grips
+  sideways once steering resumes). `swing_wheel_responsiveness`
+  also lerps back to 1.0.
+- **Sweet-spot release bonus (M5.6.9 discrete tiers):** Two
+  concentric alignment windows, each granting a flat bonus:
+    - Inside ±`sweet_spot_perfect_window_degrees` (default 4°) →
+      PERFECT tier → `sweet_spot_perfect_bonus_pct` (default +80%).
+    - Inside ±`sweet_spot_window_degrees` (default 8°) but outside
+      the perfect window → ALIGNED tier → `sweet_spot_bonus_pct`
+      (default +40%).
+    - Outside both → no bonus.
+  Triggers when the BOW is within those windows of TRUE TANGENT
+  (perpendicular to
+  the rope) at the moment of release. Rewards the player for
+  correcting against the outward auto-rotation lean. Checked
+  BEFORE the heavy-release bow-snap so the bonus is based on the
+  player's actual bow alignment, not the snapped one.
+- **Sweet-spot visualization (M5.6.9 discrete):** during BITTEN the
+  rope picks one of three discrete states based on the tier:
+    - OUTSIDE → `rope_color` (brown), thickness 1×.
+    - ALIGNED → `sweet_spot_aligned_color` (amber), thickness 1.5×.
+    - PERFECT → `sweet_spot_color` (bright gold), thickness 2×.
+  Sharp cutovers (no continuous blend) so the player can read tier
+  changes at a glance.
+- **Release VFX:** directional camera punch (`release_camera_punch`)
+  aligned with exit velocity, plus a brief water-spray placeholder
+  (6 fanning lines over `spray_duration`).
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
-| `rope_length` | `150.0` | px | Taut-rope radius (~1× ship_length). The slingshot circle. |
-| `drop_distance` | `120.0` | px | How far behind the ship the anchor positions during AIMING / drop. **80% of `rope_length`**, leaving 30 px of slack at drop. The ship drifts this distance before the rope catches — softens the brake catch and reads as "rope flying out" on slingshots. Set equal to `rope_length` to restore instant-taut behavior. |
-| `aim_arc_degrees` | `90.0` | deg | Max ± aim offset from directly-behind-stern. 90° = full perpendicular deployment to either side. |
-| `aim_turn_rate` | `90.0` | deg / sec | How fast A/D sweeps the aim angle while AIMING. |
-| `bite_sail_threshold` | `0.76` | unitless, 0..1 | Sails must be below this for the anchor gesture to be available at all. |
-| `raise_duration` | `0.4` | sec | Length of the W-press raise animation (anchor lerps to ship). |
-| `swing_align_rate` | `4.0` | per sec | How fast the hull lerps toward the **tangential** velocity direction during a taut swing (no manual steering). Lowered from 10 for a heavier, ship-like pivot instead of a pirouette. |
-| `swing_align_min_speed` | `5.0` | px / sec | Auto-alignment is suppressed below this speed (so a parked ship doesn't slowly spin). |
-| `whip_accel` | `35.0` | px / sec² | **M5.6.1.** Base tangential acceleration applied during a taut swing — the "fake gravity" that makes the swing build speed. Halved from 80 for a heavier feel. |
-| `whip_ref_speed` | `100.0` | px / sec | Tangential speed at which the whip scale is exactly 1.0× (linear ramp below, saturates at `whip_max_scale`). |
-| `whip_max_scale` | `1.5` | unitless | Cap on the speed-dependent whip multiplier. Lowered from 2.5 so the orbit doesn't feel frantic. |
-| `whip_min_speed` | `10.0` | px / sec | Below this tangential speed, no whip is applied (prevents jitter when the anchor first bites near standstill). |
-| `bite_impulse_speed` | `30.0` | px / sec | **M5.6.1.** Tangential kick added to ship velocity the instant the rope catches. The "yoink" snap. Halved from 60 for a heavier feel. |
-| `bite_impulse_min_speed` | `20.0` | px / sec | Below this tangential speed at drop, no bite impulse (so parking gets no free boost). |
-| `rope_stiffness` | `100.0` | per sec² | **M5.6.2.** Spring constant on the rope. Decel from spring = `stretch * rope_stiffness`. Higher = less give, harder catch. Lower = looser, bouncier feel. |
-| `rope_damping` | `8.0` | per sec | Damping at zero stretch (light end of the progressive range). ≈ 0.4× critical → 2–3 visible bounces on gentle brakes. |
-| `rope_hard_damp` | `300.0` | per sec | Damping at full stretch (`rope_max_stretch`). Aggressively absorbs outward radial velocity when the rope is heavily stretched — prevents the discrete "bump" a position snap would cause. Raise if bumps return at max speed; lower if the rope feels wall-like at long stretches. |
-| `rope_max_stretch` | `50.0` | px | Stretch at which damping reaches `rope_hard_damp`. Also the reference point for the linear damping ramp. No position snap — only velocity modification — so land-collision in `ship.gd` stays authoritative. |
+| `rope_length` | `150.0` | px | Design hint for slingshot sizing (~1× ship_length). The **actual** taut radius at any catch is just the ship's distance from the anchor at catch time (clamped to a 20 px safety floor) — the rope catches the ship wherever it actually is. High-speed catches → larger arcs; brake catches → pinned at parked distance (no slack zone, no snap when the player rotates). |
+| `drop_distance` | `120.0` | px | How far behind the ship the anchor positions at drop. ~80% of `rope_length`. With pure-time catch, this is mostly a placement/visual choice; the chain pays out as the ship drifts. |
+| `aim_arc_degrees` | `90.0` | deg | Max ± aim offset from directly-behind-stern. 90° = full perpendicular deployment. |
+| `aim_turn_rate` | `90.0` | deg / sec | How fast A/D sweeps the aim while AIMING. |
+| `bite_sail_threshold` | `0.76` | 0..1 | Sails must be below this for the anchor gesture to be available at all. |
+| `raise_duration` | `0.4` | sec | W-press raise animation length (anchor lerps to ship). |
+| `catch_delay_s` | **`0.6`** | sec | **The Catch (§13).** Anticipation window between drop and constraint engagement. Tuning range 0.4–0.8: below 0.4 reads as "still instant"; above 0.8 reads as "broken / unresponsive". |
+| `catch_velocity_loss_pct` | **`0.30`** | 0..1 | Fraction of the ship's RADIAL velocity component killed at the catch moment. Tangential survives → slingshot still works. |
+| `catch_camera_shake` | **`6.0`** | px | Camera shudder magnitude at the catch. Applied as a single random offset that decays through `shake_decay_rate` in [`framing_camera.gd`](framing_camera.gd). |
+| `tension_flash_duration` | **`0.12`** | sec | How long the rope renders thicker / white-tinted at the catch moment. |
+| `release_snap_duration` | **`0.6`** | sec | **M5.6.7.** Duration of the bow-toward-velocity chase at release. Bow exponentially tracks the LIVE velocity direction each frame, not a frozen target — as velocity drifts during recovery, bow follows → natural arc. Lower (0.4) for a snappier exit; raise (0.8) for slower. During this window the player's wheel input is overridden; normal control resumes after. |
+| `release_track_rate` | **`5.0`** | per sec | **M5.6.7.** Per-second exponential rate at which the bow chases live velocity during the release window. ~5.0 closes 95% of any angle gap within `release_snap_duration`. Higher (8.0) = bow snaps quickly to velocity (less arc visible). Lower (3.0) = bow lags more (more visible arc as velocity drifts). |
+| `sag_amplitude` | **`24.0`** | px | Max perpendicular sag depth on the chain during DEPLOYED_FLYING. Scales by slack ratio — rope near full extension renders straight. Top-down "sag" reads as the chain swimming, not literal gravity. |
+| `swing_align_rate` | **`2.0`** | per sec | Hull auto-rotation lerp rate. **Raised from 1.0 → 2.0 in M5.6.6** so the bow tracks the leaned target in ~0.5s — fast enough for the player to react against. Layers additively with manual steering. |
+| `swing_align_min_speed` | `5.0` | px / sec | Below this tangential speed, auto-rotation is suppressed. |
+| `swing_align_lean_degrees` | **`12.0`** | deg | **M5.6.6 outward lean.** Auto-rotation target is biased this many degrees radially outward from the true tangent. Player must counter-rotate to align the bow with true tangent for max tangential thrust + sweet-spot eligibility. Reduced from 15° → 12° after feel-test (less prominent off-axis pull). Set to 0 to restore pure-tangent auto-rotation; raise (20°) for a more demanding correction. |
+| `player_lean_authority_degrees` | **`20.0`** | deg | **M5.6.7/8 wheel = lean control.** During BITTEN, A/D no longer rotate the bow in world frame — they shift the auto-rotation target inward/outward in rope-frame by `steer * sign(vel × outward) * player_lean_authority_degrees`. The `sign(vel × outward)` term (M5.6.8) flips the steer based on swing direction: in CCW orbits A→inward / D→outward; in CW orbits A→outward / D→inward. Result: A and D always feel consistent in physical space regardless of which way the ship is spinning. Tune down (10°) for finer correction; up (30°) for more reach. ship.gd skips the world-frame angular_velocity update during BITTEN so the two systems don't double-count. |
+| `swing_drag` | **`0.4`** | per sec | **Phase 2.** Replaces ship.gd's `forward_drag` and `lateral_drag` while DEPLOYED_BITTEN. At 0.4, velocity is ~5% of peak after 6s — visibly decays. M5.6.6: `forward_drag` STAYS at this low value through the entire recovery window (forward momentum carries); only `lateral_drag` lerps back to normal. |
+| `swing_wheel_responsiveness` | **`0.7`** | 0..1 | **Phase 2 / M5.6.6.** Multiplier applied to `max_turn_rate` and `turn_accel` while BITTEN. Raised from 0.5 → 0.7 so the player has enough authority to correct against the outward-lean and earn the sweet-spot. 0.0 = fully committed, no steering. 1.0 = no muting. Lerps back to 1.0 over `recovery_duration_s`. |
+| `recovery_duration_s` | **`1.5`** | sec | **Phase 3.** Time over which `swing_wheel_responsiveness` and `lateral_drag` lerp back to normal after W-press. (`forward_drag` stays low for the whole window — M5.6.6 heavy-release.) Lower (0.8) for snappier exit; raise (2.0) for a more leisurely follow-through. |
+| `sweet_spot_perfect_window_degrees` | **`4.0`** | deg | **M5.6.9.** Inner (perfect) tier. Bow within ±4° of true tangent triggers `sweet_spot_perfect_bonus_pct` on release and renders the rope bright gold. |
+| `sweet_spot_window_degrees` | **`8.0`** | deg | **M5.6.7/9.** Outer (aligned) tier band. Bow within ±8° but outside the perfect window triggers `sweet_spot_bonus_pct` on release and renders the rope amber. Outside ±8° = no bonus, rope renders normal brown. |
+| `sweet_spot_perfect_bonus_pct` | **`0.80`** | 0..1 | **M5.6.9.** Forward-velocity bonus on a release inside the perfect window. Default +80% — substantial reward for nailing the tangent. |
+| `sweet_spot_bonus_pct` | **`0.40`** | 0..1 | **M5.6.6/9.** Forward-velocity bonus on a release inside the outer (aligned) window but outside the perfect window. Default +40%. Set both this and `sweet_spot_perfect_bonus_pct` to 0 to disable the mechanic entirely. |
+| `sweet_spot_aligned_color` | amber (`0.85, 0.65, 0.35, 1.0`) | Color | **M5.6.9.** Rope color while in the aligned (outer) tier. Thickness 1.5×. |
+| `sweet_spot_color` | bright gold (`1.0, 0.9, 0.5, 1.0`) | Color | **M5.6.7/9.** Rope color while in the perfect tier. Thickness 2×. Discrete cutover at the perfect-window boundary — no gradient. |
+| `release_camera_punch` | **`8.0`** | px | **Phase 3.** Directional camera offset magnitude at the release moment, aligned with the ship's exit-velocity direction. Reuses `framing_camera.shake_decay_rate`. Slightly stronger than `catch_camera_shake` to mark the "prize." |
+| `spray_duration` | **`0.3`** | sec | **Phase 3.** How long the water-spray stub (six short fanning lines from the bow) renders after release. |
+| `spray_color` | light blue (α=0.8) | Color | **Phase 3.** Tint of the spray lines. |
 | `anchor_color` | near-black (α=1.0) | Color | Deployed anchor square color. |
 | `ghost_color` | near-black (α=0.4) | Color | AIMING ghost color. |
 | `rope_color` | dark brown (α=0.9) | Color | Rope line color. |
 | `rope_thickness` | `2.0` | px | Rope stroke width. |
 | `anchor_size` | `12.0` | px | Side length of the square anchor visual. |
 
-**Tuning playbook:**
-- *Slingshot is too lossy* (>30% speed loss to complete a 90° turn) →
-  raise `rope_length` first (longer arc preserves momentum). Only touch
-  `forward_drag` / `lateral_drag` in [`ship.gd`](ship.gd) if those are
-  out-of-band for normal sailing.
-- *Slingshot is too easy / cheesy* → lower `rope_length` (tighter
-  circle is harder to position) or raise `bite_sail_threshold` (forces
-  more sail-fold commitment).
-- *Hull doesn't track the swing arc* → raise `swing_align_rate`.
-  *Hull spins on its own when parked* → raise `swing_align_min_speed`.
-  *Auto-rotation fights manual steering* → it shouldn't (manual wins
-  whenever `|steering| > 0.01`); if it does, check that the wheel is
-  actually claimed and `steering` is propagating.
+**Retired in M5.6.3** (deleted exports): `bite_impulse_speed`,
+`bite_impulse_min_speed`, `whip_accel`, `whip_ref_speed`,
+`whip_max_scale`, `whip_min_speed`, `rope_stiffness`, `rope_damping`,
+`rope_hard_damp`, `rope_max_stretch`, plus `bank_*` on ship.gd. See
+PIRATE_GAME_DESIGN.md §13 for the design rationale.
 
-**Swing-feel playbook (M5.6.1):**
-- *Swing feels flat / decays too fast* → raise `whip_accel` first, then
-  `whip_max_scale`. The pendulum acceleration is the load-bearing piece.
-- *Swing accelerates indefinitely / orbits saturate at max_speed* →
-  lower `whip_max_scale` (cap on the scale) or `whip_accel` (the base).
-  The whip pushes harder the faster you go; if there's no balance with
-  drag, it'll runaway.
-- *Bite kick is jarring* → lower `bite_impulse_speed`. Set it equal to
-  zero to disable entirely if it never reads right.
-- *Bite kick fires when parking* → raise `bite_impulse_min_speed`.
-- *Hull banks the wrong way* → flip the sign on `bank_target` in
-  [`ship.gd`](ship.gd) `_update_hull_bank` (drop the leading minus).
-- *Bank reads too subtly / too aggressively* → tune `bank_max_radians`
-  for the cap and `bank_ref_centripetal` for the knee (lower knee =
-  leans hard sooner).
-- *Camera swing-out feels too zoomy* → lower `swing_zoom_padding` in
-  [`framing_camera.gd`](framing_camera.gd). To kill the lead effect,
-  lower `swing_lead_distance`.
-- *Rope feels too "wall-like" on brakes* → lower `rope_stiffness`
-  (allows more stretch before the spring fully resists). Pair with a
-  proportional drop in `rope_damping` (target ratio ~0.75 of critical:
-  `rope_damping ≈ 1.5 * sqrt(rope_stiffness)`).
-- *Rope bounces visibly multiple times* → raise `rope_damping` toward
-  critical (`2 * sqrt(rope_stiffness)`).
-- *Discrete bumps / "toy jumping" during full-speed slingshot* → raise
-  `rope_hard_damp` (makes the high-stretch end absorb faster). If
-  bumps persist, also lower `rope_max_stretch` (moves the hard-damp
-  knee closer to rope_length so the progressive ramp kicks in sooner).
-- *Ship tunnels through the rope or stretches wildly* → raise
-  `rope_stiffness`, then raise `rope_hard_damp`. Without a position
-  snap, stiffness + hard damping are the only limits on stretch.
+**Tuning playbook (Phase 1 — The Catch):**
+- *Catch still feels instant* → raise `catch_delay_s` toward 0.8.
+- *Catch feels broken / unresponsive* → lower `catch_delay_s` toward 0.4.
+- *Catch is too jarring on radial deceleration* → lower
+  `catch_velocity_loss_pct` (0.0–0.3 range). Set to 0 to remove the
+  spike entirely; the rigid pin alone still kills outward radial vel.
+- *Tension flash invisible* → raise `tension_flash_duration` (try 0.2)
+  or thicken the multiplier inside `_draw_taut_rope()`.
+- *Chain sag invisible* → raise `sag_amplitude` (try 40).
+- *Camera shudder unfelt* → raise `catch_camera_shake` (try 10–12).
+  *Shudder lingers* → raise `shake_decay_rate` in framing_camera.gd.
+
+**Tuning playbook (post-catch swing — Phase 2):**
+- *Hull doesn't track the swing arc / bow stays pointed wherever* →
+  raise `swing_align_rate`. Default 1.0 is deliberately heavy.
+- *Hull spins on its own when parked* → raise `swing_align_min_speed`.
+- *Swing feels "on rails" / robotic* → raise `swing_drag` (sooner
+  decay so the player has to keep working) or raise
+  `swing_wheel_responsiveness` (more player say).
+- *Swing feels uncommitted / still drifty* → lower
+  `swing_wheel_responsiveness` toward 0.3 or raise `swing_align_rate`
+  toward 2.0.
+- *Swing decays too fast (~2s)* → lower `swing_drag` (try 0.1 or 0.08).
+- *Swing never decays / orbits forever* → raise `swing_drag` (try 0.3+).
+- *Wheel feels useless during swing* → raise
+  `swing_wheel_responsiveness` toward 0.7.
+- *Wheel feels too normal during swing* → lower
+  `swing_wheel_responsiveness` toward 0.25 (the original §13 spec).
+- *Strict-tangent feels like "stuck on a wall"* → the slack short-
+  circuit may not be triggering. Check `_effective_rope_length` is
+  set in `_do_catch()` and that `d <= _effective_rope_length` short-
+  circuits in `apply_rope_constraint`.
+- *Ship snaps into the circle hard on catch at high speed* → should
+  not happen with adaptive `_effective_rope_length`. If it does,
+  verify `_do_catch` sets it via `maxf(d, rope_length)`.
+- *Slingshot is too easy / cheesy* → lower `rope_length` (tighter
+  circle is harder to position) or raise `bite_sail_threshold`.
+- *Full sails mid-swing don't seem to accelerate* → look at bow
+  alignment. Thrust acts along the bow; strict tangent projects out
+  any radial component. Until the heave brings the bow into the
+  tangent direction, only the projected tangential portion of thrust
+  matters. The bow + heave lerp takes ~1s to align.
+
+**Tuning playbook (release & recovery — Phase 3):**
+- *Recovery feels too long ("give me my wheel back NOW")* → lower
+  `recovery_duration_s` toward 0.8.
+- *Recovery feels too short ("snap-back is back")* → raise toward 2.0.
+- *Want to enable the apex-timing bonus* → set
+  `sweet_spot_bonus_pct = 0.2` (or higher). Widen
+  `sweet_spot_window_degrees` if hitting the window feels too hard;
+  shrink it for a more precision-rewarding release.
+- *Camera punch on release feels unfelt / too strong* → tune
+  `release_camera_punch` (default 8.0). Decay speed is controlled by
+  `shake_decay_rate` on the camera.
+- *Spray reads as flicker rather than spray* → could be switched to
+  deterministic seeds later; for now, raise `spray_duration` to 0.5
+  for more dwell.
+- *Sweet-spot fires at the wrong angle* (M5.6.6): the check is now
+  bow ⊥ rope (= bow aligned with tangent at release). If players
+  consistently miss the window, widen `sweet_spot_window_degrees`
+  or lower `swing_align_lean_degrees` so less correction is needed.
+
+**Tuning playbook (M5.6.6 feel pass):**
+- *Outward lean reads as "the bow is broken"* → lower
+  `swing_align_lean_degrees` to 10 or 8 (default 12 already reduced
+  from 15 after feel-test).
+- *Outward lean does nothing / hull seems to track tangent already*
+  → raise to 20°, and verify `swing_align_rate` is high enough that
+  the bow actually reaches the leaned target each tick.
+- *Wheel input during swing has no effect on the bow* (M5.6.7
+  regression): check ship.gd's `in_bitten` branch is skipping the
+  world-frame wheel update, AND check anchor.gd's
+  `apply_rope_constraint` is reading `ship.wheel.steering` and
+  adding `steer * player_lean_authority_degrees` to the lean
+  target. Both must be in place.
+- *Wheel lean control too sensitive / overshoots* → lower
+  `player_lean_authority_degrees` to 12-15.
+- *Wheel lean control can't reach the sweet-spot window* → raise
+  `player_lean_authority_degrees`, OR widen `sweet_spot_window_degrees`.
+- *Sweet-spot still invisible* → verify default lean (12°) is
+  greater than `sweet_spot_window_degrees` (default 8°). If they're
+  equal/inverted, the bow sits inside the window by default and
+  there's no correction goal.
+- *Release rotation reads as too fast* → raise
+  `release_snap_duration` toward 0.8, OR lower `release_track_rate`
+  toward 3.0.
+- *Release rotation reads as too slow* → lower
+  `release_snap_duration` toward 0.4, OR raise `release_track_rate`
+  toward 8.0.
+- *No visible arc on release* → lower `release_track_rate` so the
+  bow lags more behind live velocity. The arc comes from the gap
+  between bow direction and velocity direction during recovery.
+- *Forward momentum carries TOO long after release* → bump
+  `forward_drag` back into the post-recovery range, OR re-enable
+  the lerp (set `fwd_drag = lerpf(forward_drag, anchor.swing_drag,
+  swing_factor)` in ship.gd).
+- *Rope gold blend too subtle* → brighten `sweet_spot_color` toward
+  white, or increase the thickness multiplier in `_draw_taut_rope`.
+- *Sweet-spot fires too easily / too rarely* → tune
+  `sweet_spot_window_degrees` (8 = strict, 25 = forgiving).
+- *Bonus overpowering / underwhelming* → tune `sweet_spot_bonus_pct`
+  (0.15 / 0.35).
 
 ---
 
@@ -504,6 +651,7 @@ and zoom both lerp toward target each frame.
 | `swing_lead_distance` | `80.0` | px | **M5.6.1.** Max camera offset toward the ship's velocity vector while the anchor is biting. Lets the camera "look ahead" into the swing arc. Suppressed when any player is ashore (to avoid shoving them off-screen). |
 | `swing_lead_ref_speed` | `150.0` | px / sec | Tangential speed at which the lead offset saturates. |
 | `swing_zoom_padding` | `120.0` | px | Extra padding added to the bbox during a taut swing → camera pulls back, selling the speed sensation. |
+| `shake_decay_rate` | `15.0` | per sec | **M5.6.3.** Lerp rate at which the catch shudder offset decays back to zero. Higher = snappier jolt that fades fast. Triggered via `shake(magnitude)` from anchor.gd's `_do_catch()`. Applied via Camera2D's built-in `offset` so the framing lerp doesn't chase the shake. |
 
 ---
 
@@ -529,7 +677,7 @@ the panel with letterboxing.
 
 | Parameter | Default | Units | What it does |
 |---|---|---|---|
-| `panel_size_fraction` | `0.225` | unitless, 0..1 | Square side as a fraction of viewport height. `0.225` ≈ 1/4 of the original `0.9`. Panel sits in the bottom-left corner. |
+| `panel_size_fraction` | `0.45` | unitless, 0..1 | Square side as a fraction of viewport height. Raised from 0.225 → 0.45 so the panel area is ~4× larger; the bottom-left corner stays in the same place (the panel grows upward and rightward). Texture is fit so its LARGEST dimension exactly equals the inner-area side — no buffer along the dominant axis, aspect ratio preserved. |
 | `panel_margin` | `24.0` | pixels | Right/top/bottom inset. |
 | `bg_color` | dark parchment (α=0.9) | Color | Backing color. |
 | `border_color` | warm tan | Color | Panel frame. |

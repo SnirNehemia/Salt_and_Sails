@@ -56,15 +56,6 @@ extends Node2D
 # A stalled ship barely turns — creates real tension near hazards.
 @export var turn_scale_at_zero_speed: float = 0.2
 
-# --- Hull banking (M5.6.1) — Spider-Man-style body lean ---
-# Applied to the HullVisual subnode (visual only — does not affect
-# physics, station positions, or player walking). Hull tilts inward
-# toward the anchor during a taut swing; magnitude scales with the
-# centripetal force (v² / r), saturating at bank_max_radians.
-@export var bank_max_radians: float = 0.26  # ~15°
-@export var bank_rate: float = 4.0  # rad/sec — how fast bank chases target
-@export var bank_ref_centripetal: float = 80.0  # saturation knee
-
 # --- Terrain-dependent modifiers (M5) ---
 # Applied when the ship's center is over deep water. Makes open ocean feel
 # like committed long sweeps: faster top speed but wider turning circles.
@@ -130,11 +121,6 @@ var angular_velocity: float = 0.0
 # Set by bridge.gd when the bridge locks on sand. While true, the ship is
 # completely frozen — _physics_process zeroes velocity and skips motion.
 var is_docked: bool = false
-
-# Smoothed hull bank angle (M5.6.1). Applied each frame to $HullVisual.
-var bank_angle: float = 0.0
-
-@onready var _hull_visual: Node2D = get_node_or_null("HullVisual")
 
 
 func _ready() -> void:
@@ -209,6 +195,18 @@ func _physics_process(delta: float) -> void:
 	var eff_turn_accel: float = turn_accel / mass
 	var eff_max_turn_rate: float = max_turn_rate * turn_mod
 
+	# §13 Phase 2/3 — Muted wheel during swing + smooth recovery ramp.
+	# `swing_factor` is 1.0 in DEPLOYED_BITTEN and lerps to 0.0 over
+	# recovery_duration_s after release. We interpolate the responsiveness
+	# multiplier between 1.0 (fully recovered) and swing_wheel_responsiveness
+	# (full swing), so the wheel feels weakest mid-swing and smoothly
+	# regains full authority during the follow-through.
+	var swing_factor: float = anchor.get_swing_factor() if anchor != null else 0.0
+	if swing_factor > 0.0:
+		var wr: float = lerpf(1.0, anchor.swing_wheel_responsiveness, swing_factor)
+		eff_max_turn_rate *= wr
+		eff_turn_accel *= wr
+
 	# Pull steering from the wheel station (0 if nobody at the wheel).
 	var steer: float = wheel.steering if wheel != null else 0.0
 
@@ -228,7 +226,15 @@ func _physics_process(delta: float) -> void:
 
 	# Active steering ramps toward target turn rate; releasing decays to 0.
 	# Two separate cases avoids drag fighting input.
-	if absf(steer) > 0.01:
+	# M5.6.7: during DEPLOYED_BITTEN the wheel's role shifts entirely to
+	# rope-frame lean control (handled in anchor.gd's apply_rope_constraint).
+	# Skip the world-frame wheel→angular_velocity update so the two
+	# systems don't double-count. Angular_velocity still decays naturally
+	# so any residual rotation winds down.
+	var in_bitten: bool = anchor != null and anchor.state == Anchor.State.DEPLOYED_BITTEN
+	if in_bitten:
+		angular_velocity = move_toward(angular_velocity, 0.0, angular_drag * delta)
+	elif absf(steer) > 0.01:
 		var target_turn_rate: float = steer * eff_max_turn_rate * turn_scale
 		angular_velocity = move_toward(angular_velocity, target_turn_rate, eff_turn_accel * delta)
 	else:
@@ -261,9 +267,15 @@ func _physics_process(delta: float) -> void:
 		var cos_cone_half: float = cos(deg_to_rad(_wind.irons_cone_degrees * 0.5))
 		var in_cone: bool = dot < -cos_cone_half
 
-		# Anchor suppresses irons: give sails player full freedom during deployment.
+		# Anchor suppresses the IRONS STATE MACHINE (sails player has full
+		# freedom during deployment — no tack timing penalty), but wind
+		# direction still matters for thrust magnitude. Use the outside-
+		# cone formula directly so head-on swings bleed speed and tail-on
+		# swings sustain — otherwise alignment=1.0 lets the ship orbit
+		# indefinitely with any sail level.
 		if anchor != null and (anchor.state == Anchor.State.DEPLOYED_BITTEN or anchor.state == Anchor.State.RAISING):
-			alignment = 1.0
+			var raw: float = (dot + 1.0) * 0.5
+			alignment = lerpf(_wind.min_alignment, 1.0, raw)
 		else:
 			# State machine transitions.
 			match tack_state:
@@ -305,10 +317,21 @@ func _physics_process(delta: float) -> void:
 	# Split velocity into forward and lateral components, apply different drags.
 	# Lateral drag is high so the hull "grips" the water and velocity realigns
 	# with heading instead of skidding sideways.
+	# §13 Phase 2/3 — during a committed swing both axes use the low
+	# `swing_drag`. M5.6.6 heavy-release: `forward_drag` STAYS at swing_drag
+	# for the full recovery window (forward momentum carries through the
+	# follow-through), while `lateral_drag` lerps smoothly back to normal so
+	# the hull grips sideways again once the player starts steering. After
+	# recovery completes (swing_factor == 0), both snap back to normal.
+	var fwd_drag: float = forward_drag
+	var lat_drag: float = lateral_drag
+	if anchor != null and swing_factor > 0.0:
+		fwd_drag = anchor.swing_drag
+		lat_drag = lerpf(lateral_drag, anchor.swing_drag, swing_factor)
 	var forward_vel: Vector2 = forward * velocity.dot(forward)
 	var lateral_vel: Vector2 = velocity - forward_vel
-	forward_vel *= 1.0 - clamp(forward_drag * delta, 0.0, 1.0)
-	lateral_vel *= 1.0 - clamp(lateral_drag * delta, 0.0, 1.0)
+	forward_vel *= 1.0 - clamp(fwd_drag * delta, 0.0, 1.0)
+	lateral_vel *= 1.0 - clamp(lat_drag * delta, 0.0, 1.0)
 	velocity = forward_vel + lateral_vel
 
 	# Speed cap (in pixel units).
@@ -335,40 +358,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		position.y = next_pos.y
 
-	# Anchor rope constraint (M5.6). One-sided: clamps the ship onto the
-	# rope_length circle when bitten and cancels outward radial velocity,
-	# preserving tangential → slingshot arc. No-op in other anchor states.
+	# Anchor rope constraint (M5.6.3). Rigid land-aware distance pin when
+	# bitten; cancels outward radial velocity, preserving tangential
+	# velocity → slingshot arc. No-op in non-bitten anchor states.
 	if anchor != null:
 		anchor.apply_rope_constraint(self, delta)
-
-	# Hull banking (M5.6.1). Read post-constraint velocity so the bank
-	# angle reflects the actual tangential motion around the anchor.
-	# Render-only — does not affect physics or child positions.
-	_update_hull_bank(delta)
-
-
-# Computes a banking angle for the HullVisual subnode based on the current
-# centripetal force around the anchor (v² / r), with the sign drawn from
-# the cross of rope_outward × velocity_direction so the ship leans INTO
-# the turn (toward the anchor) like a motorcycle through a corner.
-# Smoothly lerps the actual bank toward the target each frame.
-func _update_hull_bank(delta: float) -> void:
-	if _hull_visual == null:
-		return
-	var bank_target: float = 0.0
-	if anchor != null and anchor.state == Anchor.State.DEPLOYED_BITTEN:
-		var rope_vec: Vector2 = position - anchor._anchor_world_pos
-		var d: float = rope_vec.length()
-		if d > 0.001 and velocity.length() > 1.0:
-			var rope_out: Vector2 = rope_vec / d
-			var v_dir: Vector2 = velocity.normalized()
-			var cross: float = rope_out.cross(v_dir)
-			var centripetal: float = velocity.length_squared() / maxf(anchor.rope_length, 1.0)
-			var norm: float = clampf(centripetal / maxf(bank_ref_centripetal, 0.0001), 0.0, 1.0)
-			# Lean INTO the turn (toward the anchor) → negate cross sign.
-			bank_target = -clampf(cross, -1.0, 1.0) * norm * bank_max_radians
-	bank_angle = move_toward(bank_angle, bank_target, bank_rate * delta)
-	_hull_visual.rotation = bank_angle
 
 
 func _count_hull_samples_on_land(world_pos: Vector2, rot: float) -> int:

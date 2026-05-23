@@ -364,7 +364,7 @@ Feel targets to watch in playtest:
 - **Open question resolved:** ship freezes while bridge is LOCKED (simplest,
   predictable). Anchor mechanic deferred to M5.6.
 
-**M5.6 — Anchor: tethered maneuver (slingshot + brake)**
+**M5.6 — Anchor: tethered maneuver (slingshot + brake) [SHIPPED]**
 
 The anchor's primary purpose is the slingshot — a tight pivot maneuver
 that conserves speed while changing heading, useful for navigating
@@ -372,37 +372,70 @@ tight passages now and (post-v1) for positioning broadsides during
 combat. Braking and precision-docking fall out of the same physics as
 the degenerate case (zero tangential velocity at drop).
 
+The mechanic went through a Spider-Man-PS4 v1 (M5.6.0–M5.6.2) and was
+then **rewritten** along the §13 "heavy ship, natural physics" brief
+(M5.6.3–M5.6.9). The character-action affordances (tangential whip,
+hull banking, soft damped spring, bite impulse) were all stripped in
+favour of a clean Phase-1/2/3 rhythm: anticipation → committed swing →
+release. The shipped feel is below; see §13 for the design rationale.
+
 Gesture (P1 wheel example; P2 mirrored on arrows):
 - Hold **S**: a translucent anchor marker appears off the ship's stern.
 - **A / D** while holding S: aim the anchor left/right of the stern.
-- Release **S**: anchor drops. A rope unrolls to a fixed length.
-- Press **W**: raise the anchor (rope rewinds, anchor stows).
+- Release **S**: anchor drops; chain pays out (DEPLOYED_FLYING).
+- Wait ~0.6s: rope catches (DEPLOYED_BITTEN). Flash + camera shake.
+- **A / D** during swing: shift the bow lean inward/outward.
+- Press **W**: raise the anchor. Conservation slingshot, recovery ramp.
 
 Behavior (as shipped):
-- Anchor gesture is only available when sail level is below 76%
-  (`bite_sail_threshold`). Above that, holding S does nothing — no drag
-  state, just silently unavailable. Forces "DROP SAILS!" calls.
-- The tack / irons state machine is suppressed while the anchor is
-  deployed, freeing the sails player to raise/fold without penalty.
-- Once bitten, the rope is a **one-sided damped spring** (not a hard
-  constraint): ship can stretch the rope slightly, spring pulls back.
-  Progressive damper — gentle at low stretch, aggressive at full stretch
-  — absorbs large impulses without position-snapping. Tactile "give."
-- Anchor drops at 80% of rope length (slack start): the ship drifts
-  ~30 px before the rope catches, softening brakes and reading as
-  "rope flying out" on slingshots.
-- Tangential whip: fake pendulum acceleration along the current arc
-  tangent, speed-scaled, so swings build energy rather than bleeding it.
-- Rope-bite impulse: tangential kick the instant the rope catches ("yoink").
-- This means: drop with forward speed → ship arcs around the anchor.
-  Drop while nearly stopped → ship simply parks within rope length.
-  Same code, both behaviors.
-- Rope length: fixed at ~1× ship-length. Variable rope deferred.
-- Aim arc: ±90° from directly behind the stern (perpendicular either side).
-- Camera zooms out and leads along the arc while deployed.
-- Hull visual banks inward toward the anchor (proportional to centripetal).
-- Baseline turn rate cut to 0.5 rad/s (deep water 0.35) — anchor is the
-  primary cornering tool; manual steering for fine adjustments only.
+- **Sail gate.** Anchor gesture only available below 76% sails
+  (`bite_sail_threshold`). Forces "DROP SAILS!" calls.
+- **The Catch (Phase 1).** drop() does NOT instantly engage the rope.
+  Ship coasts on current velocity for `catch_delay_s = 0.6s`. Chain
+  visibly sags (perpendicular Bezier). At expiry, `_do_catch()` engages
+  a rigid land-aware distance pin, kills 30% of the radial velocity
+  (catch deceleration), flashes the rope white for 0.12s, and shudders
+  the camera. Tangential velocity is preserved — slingshot survives.
+- **Adaptive rope length.** `_effective_rope_length` is set at catch
+  time to `max(d_at_catch, 20px)` — rope catches the ship wherever it
+  actually is, no snap-back at high speed, no slack zone in the brake.
+  `rope_length` (150 px ≈ 1× ship_length) becomes a design hint for
+  slingshot sizing rather than a hard radius.
+- **The Swing (Phase 2).** Strict tangent every tick: ALL radial
+  velocity (inward + outward) is killed on the circle, so the ship
+  is committed to the arc. `swing_drag = 0.2/sec` overrides forward
+  + lateral drag (low-glide swing). `swing_wheel_responsiveness = 0.7`
+  mutes the wheel's torque cap. Wind/sail thrust still contributes
+  (head-on slows, tail-on builds). Irons state machine suppressed.
+- **Wheel = rope-frame lean control (M5.6.7).** During BITTEN, the
+  wheel doesn't rotate the bow in world frame. Instead A/D shift the
+  auto-rotation target inward/outward by `steer * sign(vel × outward)
+  * player_lean_authority_degrees (20°)`. The sign-of-cross factor
+  (M5.6.8) makes A always mean "inward" and D always "outward" in
+  physical space, regardless of orbit direction (CCW or CW).
+- **The Release (Phase 3).** W during BITTEN transitions to RAISING.
+  Conservation of tangential velocity is automatic. Discrete sweet-
+  spot bonus (M5.6.9):
+    - Bow within ±4° of true tangent → +80% (perfect).
+    - Bow within ±8° but outside the perfect window → +40% (aligned).
+    - Outside → no bonus.
+  Rope renders three discrete colors in BITTEN to telegraph the tier:
+  brown (no bonus) → amber (aligned) → bright gold (perfect), with
+  thicknesses 1× / 1.5× / 2×.
+- **Recovery ramp.** `swing_wheel_responsiveness` and `lateral_drag`
+  lerp back to normal over `recovery_duration_s = 1.5s` after release.
+  `forward_drag` stays at `swing_drag` for the whole recovery (forward
+  momentum carries through the follow-through).
+- **Heavy-release bow chase.** Bow exponentially tracks LIVE
+  `ship.velocity.angle()` over `release_snap_duration = 0.6s` (rate
+  ~5/sec). As velocity drifts during recovery, the bow follows →
+  natural arc rather than a frozen-target snap.
+- **Release VFX.** Directional camera punch aligned with exit
+  velocity (`release_camera_punch = 8 px`) and a brief water-spray
+  stub (6 randomized lines from the bow over 0.3s).
+- **Aim arc.** ±90° (perpendicular either side).
+- **Baseline turn rate cut to 0.5 rad/s** (deep water 0.35) — anchor
+  is the primary cornering tool; manual steering for fine adjustments.
 
 Tuning target (write this down before iterating):
 A good slingshot lets the ship change heading by 90°+ in roughly one
@@ -499,13 +532,47 @@ the nature of the failure tells us which mechanic — and anchor slingshot
 is the candidate, not fast-fold. Promote to its own milestone (Mx, post-
 M5.5) if pursued; do not bolt onto an existing one.
 
-### Anchor Station (post-M3 candidate)
-- Dedicated deck station; one player must run to it and interact to drop/raise.
-- Drop = gradually arrests ship velocity (not instant).
-- Possible uses: stopping precisely over treasure X; holding position in current.
-- "Slingshot" variant (swing around anchor point on a tether) deferred — 
-  requires stable inertia model first; revisit after M4 feel-testing.
-- Design question to resolve before building: precision tool vs. dynamic maneuver?
+### Anchor Station (implemented; iterating on feel)
+
+Status: implemented as a 4th deck station. Drop/raise via interact.
+Currently being feel-pass'd — see §13 for the swing rhythm spec.
+
+Open questions still live here (revisit after M5/M6 playtest):
+
+- **Anchor wear / cooldown system.** Idea: anchor accrues wear every
+  second the rope is taut (Phase 2 of the swing only — not during
+  catch or release). At max wear, anchor is unusable for a penalty
+  timeout, then regenerates slowly. Light use rebounds quickly; full
+  exhaustion is punished harder. Trigger ("rope taut") is clean.
+  
+  Pressure-tested concerns before building this:
+    1. Natural costs (committed heading, muted wheel, release timing)
+       may already prevent abuse. Need playtest evidence first.
+    2. Adds a persistent UI meter on an already-busy HUD.
+    3. "Anchor broken, just sail" cooldown windows could read as 
+       forced improvisation OR powerlessness — depends on whether 
+       the rest of the loop gives players something to do.
+    4. Tunable count for the anchor would go from ~9 to ~13 before
+       the base swing itself has been tuned.
+  
+  Precondition for building: M5/M6 playtests must show that players
+  ARE over-relying on the anchor and it's flattening the sailing
+  decision-making. If they aren't, don't build it.
+  
+  Alternative to consider in the same slot: **finite chain length 
+  per drop** (anchor only pays out so much rope, capping arc size).
+  Same anti-abuse intent, no UI meter, no cooldown dead-time.
+  Decide between wear-meter and finite-chain only after observing
+  real play.
+
+- **"Slingshot" variant feel** — already partially addressed by the 
+  §13 feel pass (timed release for tangential velocity exit). 
+  Revisit after Phase 3 is tuned.
+
+- **Two-player choreography.** After testing the anchor station is consider to make it 
+  reachable from the wheel or sails — i.e. someone has to leave a 
+  job to use it. If it is reachable solo, the cooperative tension 
+  the station was meant to add isn't there. Audit during M5 work.
 
 ### Phones-as-controllers + hidden information (major post-v1 direction)
 
@@ -647,3 +714,110 @@ Decision principle for v1 milestones: design for 2 players. Don't
 add hooks, abstractions, or "scaling room" for higher counts. When
 expansion happens, mechanics will be redesigned with knowledge we
 don't have yet.
+
+## 13 Anchor mechanic — feel pass
+
+## Anchor mechanic — feel pass (heavy ship, Spider-Man-rhythm slingshot)
+
+Goal: replace instant pivot-and-stop with a 3-phase anchor swing that
+reads as a heavy ship committing to a maneuver and earning a slingshot
+release. Steal the *rhythm* of Spider-Man's swing (anticipation → 
+commitment → timed release), NOT the lightness. Every phase should
+be ~3-5× slower than a Spider-Man swing.
+
+### Phase 1 — The Catch (anticipation, ~0.4–0.8s)
+- When anchor drops, do NOT engage the swing constraint immediately.
+- Ship continues on its current heading + velocity for `catch_delay`
+  seconds (tunable @export float, default 0.6).
+- During this window, render the chain visibly paying out (sag curve
+  shortening toward taut line).
+- At end of window, snap constraint on:
+  - Brief camera shudder (1-frame jolt, tunable)
+  - Small forward deceleration spike (e.g. 30% velocity loss)
+  - Chain line snaps from sag to straight; one-frame "tension" 
+    visual (white flash or thicker line)
+
+### Phase 2 — The Swing (committed motion)
+- Once constraint engaged: ship velocity is projected onto the 
+  tangent of the arc (perpendicular to rope) each physics tick.
+- Drag during swing is LOW (ships glide). Tunable @export, default
+  small enough that swing decays over ~6+ seconds with no input.
+- Wheel input during swing is MUTED (e.g. 25% of normal torque). 
+  Tunable @export float `swing_wheel_responsiveness`. Player should
+  feel "committed to the arc," not "still steering."
+- Optional but recommended: existing wind alignment formula from §4
+  still contributes — sailing along the arc with the wind speeds up
+  the swing slightly, into-wind slows it. Keeps the sailing model
+  coherent.
+- Ship sprite rolls/tilts toward the INSIDE of the arc (banking 
+  turn). Tunable @export float `swing_lean_degrees`, default ~8°.
+
+### Phase 3 — The Release (slingshot — the prize)
+- When anchor is raised, ship's CURRENT tangential velocity becomes
+  its new linear velocity. No artificial damping at release.
+- Release at the bottom of the arc (perpendicular to original 
+  heading) gives max exit speed = the slingshot.
+- Release early/late = low exit speed (natural consequence of 
+  conservation, no extra logic needed).
+- Optional just-frame bonus: if release occurs within ±`sweet_spot_
+  window_s` (default 0.2s) of perpendicular-to-original-heading, 
+  apply small extra forward impulse (e.g. +20% velocity). Treat as
+  a stretch goal; ship without it first and feel-test whether the 
+  raw physics already creates a "moment."
+- Visual on release:
+  - Chain whips back (brief animation, ~0.3s)
+  - Brief camera punch in direction of exit velocity
+  - Water spray particles burst from bow
+  - Ship rights itself from lean over ~1s, not instantly
+
+### Recovery (follow-through, ~1–2s after release)
+- Wheel responsiveness ramps from `swing_wheel_responsiveness` back
+  to 100% over `recovery_duration_s` (tunable, default 1.5s).
+- Ship lean returns to zero on a curve, not a snap.
+
+### Visuals / Camera (all tunable @export, on by default)
+- Visible chain/rope rendered between anchor world position and ship.
+  Sag curve when slack, straight line when taut.
+- Camera dollies out slightly (5–10% zoom out) during swing, snaps
+  back on release. Single shared camera — must work for both players
+  watching.
+- Water spray particles intensify with swing speed.
+- Subtle screen rumble (very small amplitude) when chain catches in
+  Phase 1; punchier rumble on release in Phase 3. Keep small — co-op
+  readability matters.
+
+### Tunables — surface these at top of script
+catch_delay_s            (default 0.6)
+catch_velocity_loss_pct  (default 0.30)
+swing_drag               (default low; tune by feel)
+swing_wheel_responsiveness (default 0.25)
+swing_lean_degrees       (default 8.0)
+sweet_spot_window_s      (default 0.20)
+sweet_spot_bonus_pct     (default 0.20)
+recovery_duration_s      (default 1.5)
+camera_zoom_during_swing (default 1.08)
+
+### Co-op design check (CONFIRM BEFORE CODING)
+- Is the anchor station reachable WITHOUT abandoning wheel or sails?
+- If yes (1-player toy risk): consider repositioning so the player
+  must actively choose to leave wheel/sails to drop or raise it.
+- The intended fantasy: steerer calls the moment ("RAISE!"); 
+  anchor-handler executes. The slingshot release is a 2-player beat,
+  not a solo button-press.
+
+### Out of scope for this pass
+- Audio hooks (chain rattle, wood creak, splash) — placeholders only
+  per CLAUDE.md
+- Real art / sprites
+- Anchor as a strategy beyond "swing fast around hazards" — that's
+  level-design work, not feel work
+
+### Test loop
+After implementation, expect feel iteration on:
+1. catch_delay_s: too short = still feels instant; too long = feels 
+   broken
+2. swing_wheel_responsiveness: too high = the swing feels optional;
+   too low = the steerer feels useless
+3. The "raise at right moment" payoff: if players can't tell whether
+   they timed it well, increase visual/camera punch on release; 
+   only THEN consider adding sweet_spot_bonus_pct

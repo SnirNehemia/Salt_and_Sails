@@ -2,16 +2,17 @@ extends Control
 # Square map panel in the bottom-left corner. Slides in when the Cabin
 # is occupied, slides out when released. Shows EITHER the hand-painted
 # treasure-map fragment OR the full world texture — toggled by the
-# cabin player's tack key. Both textures auto-fit into the panel with
-# integer pixel zoom so they stay crisp at any resolution.
+# cabin player's tack key. The texture is fit so its LARGEST dimension
+# exactly matches the inner-area side (no buffer along the dominant
+# axis, aspect ratio preserved → no stretch).
 #
 # Layout: a square whose side = `panel_size_fraction * viewport_height`,
 # anchored to the bottom-left corner with `panel_margin` of inset.
-# Sized to 0.225 (≈ 1/4 of the old 0.9) so it sits as a compact
-# reference panel rather than dominating the screen.
+# Sized to 0.45 (≈ 4× the prior area at 0.225). The bottom-left corner
+# stays in the same place; the panel grows upward and rightward.
 
 # Square side as a fraction of viewport HEIGHT.
-@export var panel_size_fraction: float = 0.225
+@export var panel_size_fraction: float = 0.45
 
 # Inset from the bottom-left corner (px).
 @export var panel_margin: float = 24.0
@@ -105,24 +106,19 @@ func _draw() -> void:
 
 
 func _draw_fit(tex: Texture2D, area: Rect2, greyscale: bool) -> void:
-	# Largest integer zoom that still lets the whole texture fit in `area`.
-	# Integer zoom keeps pixel-art crisp; auto-fit means any source size works.
+	# Fit the texture so its LARGEST dimension exactly matches the area's
+	# (square) side. Aspect ratio preserved → no stretch. The shorter
+	# dimension is letterboxed (centered). Non-integer scale; texture_
+	# filter is NEAREST so pixel art still reads crisp.
 	var tex_size: Vector2 = tex.get_size()
 	if tex_size.x <= 0.0 or tex_size.y <= 0.0:
 		return
-	var zoom_x: float = area.size.x / tex_size.x
-	var zoom_y: float = area.size.y / tex_size.y
-	var zoom: int = int(floorf(minf(zoom_x, zoom_y)))
-	var dst_rect: Rect2
-	if zoom < 1:
-		# Texture is bigger than the panel in at least one axis — fall back
-		# to a non-integer scale so we still show the whole thing.
-		var dst_size: Vector2 = tex_size * minf(zoom_x, zoom_y)
-		var dst_origin: Vector2 = area.position + (area.size - dst_size) * 0.5
-		dst_rect = Rect2(dst_origin, dst_size)
-	else:
-		var dst: Vector2 = tex_size * float(zoom)
-		dst_rect = Rect2(area.position + (area.size - dst) * 0.5, dst)
+	var max_tex_dim: float = maxf(tex_size.x, tex_size.y)
+	var area_min: float = minf(area.size.x, area.size.y)
+	var fit_scale: float = area_min / maxf(max_tex_dim, 0.0001)
+	var dst_size: Vector2 = tex_size * fit_scale
+	var dst_origin: Vector2 = area.position + (area.size - dst_size) * 0.5
+	var dst_rect: Rect2 = Rect2(dst_origin, dst_size)
 
 	draw_texture_rect_region(tex, dst_rect, Rect2(Vector2.ZERO, tex_size), Color(1, 1, 1, _alpha))
 

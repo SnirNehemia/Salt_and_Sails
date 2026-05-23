@@ -42,7 +42,7 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M5.6 — Anchor: tethered maneuver (slingshot + brake) (see PIRATE_GAME_DESIGN.md §9).
+**Current milestone:** M5 complete (M5.6.9 — §13 anchor rewrite shipped: timed Catch, committed Swing with rope-frame lean control, discrete-tier sweet-spot release with bonuses up to +80%). Awaiting user feel-confirmation before moving to M6.
 
 ---
 
@@ -64,6 +64,8 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 6. **Stop and ask** if a requirement is ambiguous or you're about to make an
    architectural decision (scene structure, input system, physics approach).
    Don't guess on architecture.
+7. **Don't make assumptions.** every time you use plan mode or start a new milestone/system:
+use the AskUserQuestion tool to ask me 3 to 10 non-obvious questions about edge cases, tradeoffs, or game flows.
 
 ---
 
