@@ -22,11 +22,14 @@ const PALETTE_REEF_WATER: Color = Color("#7a5a92")
 const PALETTE_SAND: Color = Color("#e8d49a")
 const PALETTE_GRASS: Color = Color("#6ba848")
 const PALETTE_FOREST: Color = Color("#2a5a30")
+const PALETTE_ROCK: Color = Color("#808080")     # solid gray — damages hull on contact
 # Special markers — render as a normal terrain but signal something to the loader.
-const PALETTE_SPAWN: Color = Color("#ff0000")  # bright red: ship spawn point
-const PALETTE_TREASURE: Color = Color("#ff00ff")  # bright magenta: buried-treasure tile
+const PALETTE_SPAWN: Color = Color("#ff0000")       # bright red: ship spawn point
+const PALETTE_TREASURE: Color = Color("#ff00ff")    # bright magenta: buried-treasure tile
+const PALETTE_WHIRLPOOL: Color = Color("#00e5ff")   # bright cyan: whirlpool center
 
-enum Terrain { DEEP_WATER, SHALLOW_WATER, REEF_WATER, SAND, GRASS, FOREST, UNKNOWN }
+enum Terrain { DEEP_WATER, SHALLOW_WATER, REEF_WATER, SAND, GRASS, FOREST, ROCK, UNKNOWN }
+
 
 # Color → terrain enum lookup. Built at _ready() so we can use 24-bit RGB
 # integer keys for exact-match comparison (avoids any float fuzziness).
@@ -68,6 +71,10 @@ var _spawn_found: bool = false
 var _treasure_world_pos: Vector2 = Vector2.ZERO
 var _treasure_found: bool = false
 
+# Whirlpool marker (cyan pixel) positions. WorldMap spawns a Whirlpool node
+# at each recorded position after loading.
+var whirlpool_positions: Array[Vector2] = []
+
 # Treasure-map fragment texture (loaded from `treasure_map_path`). Read by
 # hud_treasure_map.gd. Null if the file is missing or fails to load.
 var _treasure_map_texture: Texture2D = null
@@ -81,6 +88,7 @@ func _ready() -> void:
 		_color_key(PALETTE_SAND): Terrain.SAND,
 		_color_key(PALETTE_GRASS): Terrain.GRASS,
 		_color_key(PALETTE_FOREST): Terrain.FOREST,
+		_color_key(PALETTE_ROCK): Terrain.ROCK,
 	}
 	_load_world()
 	_load_treasure_map()
@@ -88,6 +96,8 @@ func _ready() -> void:
 		_position_ship_at_spawn()
 	if clamp_camera_on_load:
 		_set_camera_limits()
+	# Defer so all scene _ready() calls finish before we add dynamic nodes.
+	_spawn_whirlpools.call_deferred()
 
 
 # --- Public query API ---
@@ -163,6 +173,8 @@ func _load_world() -> void:
 	var render_image: Image = image.duplicate() as Image
 	var spawn_key: int = _color_key(PALETTE_SPAWN)
 	var treasure_key: int = _color_key(PALETTE_TREASURE)
+	var whirlpool_key: int = _color_key(PALETTE_WHIRLPOOL)
+	whirlpool_positions.clear()
 
 	# Build the terrain grid. Walk raw bytes to dodge any sRGB / linear
 	# conversion the engine might apply via Color floats.
@@ -189,14 +201,17 @@ func _load_world() -> void:
 			elif key == treasure_key:
 				# Treasure marker: record world position (first one wins),
 				# render as sand so the magenta pixel disappears in-game.
-				# Sand is a sensible default since treasure is "buried" —
-				# overpaint with a different terrain in the editor if you
-				# want the X to be on shallow water or grass instead.
 				if not _treasure_found:
 					_treasure_world_pos = Vector2((x + 0.5) * tile_size, (y + 0.5) * tile_size)
 					_treasure_found = true
 				render_image.set_pixel(x, y, PALETTE_SAND)
 				terrain = Terrain.SAND
+			elif key == whirlpool_key:
+				# Whirlpool marker: record center position (multiple allowed),
+				# render as shallow water so the cyan dot disappears in-game.
+				whirlpool_positions.append(Vector2((x + 0.5) * tile_size, (y + 0.5) * tile_size))
+				render_image.set_pixel(x, y, PALETTE_SHALLOW_WATER)
+				terrain = Terrain.SHALLOW_WATER
 			else:
 				terrain = _color_to_terrain.get(key, Terrain.UNKNOWN)
 				if terrain == Terrain.UNKNOWN:
@@ -222,6 +237,7 @@ func _load_world() -> void:
 		print("  Treasure marker found at %s" % _treasure_world_pos)
 	else:
 		print("[WorldMap] No treasure marker (#ff00ff) in world PNG — dig will stay inactive.")
+	print("  Whirlpool markers found: %d" % whirlpool_positions.size())
 
 
 func _load_treasure_map() -> void:
@@ -270,6 +286,19 @@ func _set_camera_limits() -> void:
 	camera.limit_top = int(_bounds.position.y)
 	camera.limit_right = int(_bounds.position.x + _bounds.size.x)
 	camera.limit_bottom = int(_bounds.position.y + _bounds.size.y)
+
+
+const _WHIRLPOOL_SCENE: PackedScene = preload("res://whirlpool.tscn")
+
+func _spawn_whirlpools() -> void:
+	if whirlpool_positions.is_empty():
+		return
+	var parent: Node = get_parent()
+	for wp_pos in whirlpool_positions:
+		var wp: Node2D = _WHIRLPOOL_SCENE.instantiate()
+		wp.position = wp_pos
+		parent.add_child(wp)
+	print("[WorldMap] Spawned %d whirlpool(s)." % whirlpool_positions.size())
 
 
 func _color_key(c: Color) -> int:

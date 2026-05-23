@@ -1,6 +1,7 @@
-[gd_scene load_steps=9 format=3 uid="uid://ship"]
+[gd_scene load_steps=10 format=3 uid="uid://ship"]
 
 [ext_resource type="Script" path="res://ship.gd" id="1_ship"]
+[ext_resource type="Script" path="res://hull_degradation.gd" id="9_hull"]
 [ext_resource type="PackedScene" uid="uid://player" path="res://player.tscn" id="2_player"]
 [ext_resource type="PackedScene" uid="uid://wheel" path="res://wheel.tscn" id="3_wheel"]
 [ext_resource type="PackedScene" uid="uid://sails" path="res://sails.tscn" id="4_sails"]
@@ -18,6 +19,7 @@ script = ExtResource("1_ship")
 script = ExtResource("5_irons_zone")
 
 [node name="HullVisual" type="Node2D" parent="."]
+script = ExtResource("9_hull")
 
 [node name="Hull" type="Polygon2D" parent="HullVisual"]
 color = Color(0.55, 0.36, 0.2, 1)

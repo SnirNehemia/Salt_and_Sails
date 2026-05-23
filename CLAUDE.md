@@ -42,7 +42,7 @@ Work is organized into milestones M0–M8 in `PIRATE_GAME_DESIGN.md` §9.
 - If a milestone seems too big, propose splitting it before coding, don't just
   expand scope.
 
-**Current milestone:** M5 complete (M5.6.9 — §13 anchor rewrite shipped: timed Catch, committed Swing with rope-frame lean control, discrete-tier sweet-spot release with bonuses up to +80%). Awaiting user feel-confirmation before moving to M6.
+**Current milestone:** M6 — Hazards & damage (in progress). M6.0 (HP + game-over foundation), M6.1 (rock terrain #808080 + damage/knockback), M6.2 (whirlpool marker #00e5ff + pull physics) shipped. Awaiting playtest on world PNG with hazards painted in.
 
 ---
 

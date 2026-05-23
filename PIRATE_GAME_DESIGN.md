@@ -467,10 +467,119 @@ steerer present a clear shot for a gunner while under threat. When
 combat arrives, expect a tuning pass on the slingshot against this
 specific use case. Do not over-fit to it now.
 
-**M6 — Hazards & damage (slight revision)**
-As originally specified, but reef-water is now a TERRAIN TYPE loaded from
-the PNG (purple-tinted), not a placed hazard entity. Rocks remain placed
-entities (or could be a terrain type too — TBD during M6 design).
+**M6 — Hazards & damage**
+
+Hand-painted terrain becomes live hazard. The fail condition arrives:
+ships can sink. No repair in v1 — see §11 backlog for wood/repair.
+
+Hazards (all loaded from the world PNG, all terrain, no placed entities):
+- **Rocks** — NEW palette entry, grey `#808080`. Hard walls; the ship
+  cannot enter a grey pixel. Collision = large damage + bounce + brief
+  wheel-stun.
+- **Sand** — already loaded by §12. Gains damage behavior: impact above
+  `sand_impact_speed_fraction` of cruise speed deals damage scaled with
+  impact velocity. Below threshold, sand is free — this protects the
+  M5.5 gentle-docking flow.
+- **Reef-water** — already loaded by §12 (purple). Gains damage
+  behavior: damage while moving, scaled with current speed. A small
+  floor speed (`reef_min_speed_fraction`) gates damage — stationary
+  ships in reef are safe. Source of motion doesn't matter (wind-push,
+  anchor swing, manual sailing all damage equally).
+
+Damage specifics:
+- Hull HP: 100 (per §6).
+- Rocks are physical walls. Ship cannot push through. Bounce direction
+  = the pixel-wall normal (corners use the averaged normal of adjacent
+  rock pixels). `rock_bounce_restitution` ~ 0.45 — bounces preserve
+  some velocity but lose energy.
+- Rock stun (1.0s): the WHEEL station is unresponsive. Sails, anchor,
+  dig, cabin, and player movement all still work. The intended co-op
+  beat: steerer loses agency for a second, partner scrambles to drop
+  sails / drop anchor to recover.
+- Sand impact damage fires once per impact event, not as a continuous
+  drain. Beached/docked ships do not bleed HP.
+- Anchor swing into a rock: breaks the swing (state → RAISING /
+  recovery), applies normal bounce + stun.
+
+HP & visuals:
+- HUD bar at the top of the shared screen. Drains visibly; brief flash
+  on damage tick.
+- Diegetic sprite degradation at 66% / 33% / 10% HP thresholds.
+  Placeholder = color shift + slight listing angle. Cracks/smoke/water
+  effects come in M7 polish or M8+ art pass.
+- No regeneration. Damage is permanent within a run.
+
+Failure (0 HP):
+- Game-over screen with a "Retry" button.
+- Retry resets: ship at spawn, all treasures uncollected, full HP,
+  players on deck (any player who was ashore at the moment of sinking
+  reappears at spawn on the ship).
+- No sinking animation in v1. Promote to M7 polish if playtest asks
+  for it.
+
+Damage feedback (placeholder-art-friendly):
+- Camera shake on rock impact (significant) and on sand impact (light).
+- 1-frame white flash on the ship sprite on any damage event.
+- HUD bar pulse/flash on damage tick.
+
+Tunables (surface at the top of the damage script):
+  hull_max_hp                       = 100
+  sand_impact_speed_fraction        = 0.30
+  sand_impact_damage_per_unit_speed = TBD by feel
+  rock_impact_damage                = 25      # ~4 hits to sink
+  rock_bounce_restitution           = 0.45
+  rock_stun_duration_s              = 1.0
+  reef_damage_per_sec_at_cruise     = 10      # ~10s to sink cruising
+  reef_min_speed_fraction           = 0.10
+  hp_degradation_thresholds         = [0.66, 0.33, 0.10]
+
+Feel targets to watch in playtest:
+- Sand 30% threshold: clear "you were going too fast", or arbitrary?
+- Rock bounces: reactive ("I crashed → I bounced") or random ("why
+  did it kick me that way")?
+- Wheel-only stun: does the partner actually get to *save* the ship,
+  or is 1s too short for a useful callout?
+- Reef floor speed: do players learn to anchor through reefs, or does
+  the rule feel like an exploit?
+- HUD vs. sprite: do players read damage off the bar or the ship?
+  Tells us whether the diegetic cue is earning its keep.
+
+NOT in M6:
+- Wood, repair, any HP recovery — see §11 post-v1 backlog.
+- Cracks, smoke particles, hull-creak SFX (art/audio passes).
+- Sinking animation.
+- Localized / per-zone leaks (§11 still defers this).
+- Placed (entity) rocks — terrain-only in v1 keeps the PNG-loader as
+  the single authoring tool.
+
+HP & visuals (revised 2026-XX-XX — moves §11's "cabin-gated HUD"
+experiment forward from M7 polish into M6.0):
+
+- HP bar is HIDDEN by default. It appears ONLY while a player is
+  occupying the cabin. This makes the cabin a recurring reason-to-
+  return station, not a one-shot map-reading visit, and forces real
+  callouts ("how bad are we?" / "go check").
+- Diegetic sprite degradation is the ONLY ambient signal of health.
+  Four states (so the "critical" reading is unmistakable from sprite
+  alone, since the HUD won't catch it):
+    [66, 100] — full: clean sprite
+    [33,  66] — wounded: color shift toward worn/desaturated
+    [15,  33] — heavily damaged: stronger color shift + listing angle
+    [ 0,  15] — critical: heavy list + visible twitching / unstable
+  Placeholder art = color/tilt only. Cracks/smoke/water come in M7 or
+  the M8+ art pass.
+- The cabin shows MORE than the HP bar. While occupied, the cabin
+  panel will additionally surfaces the ammunition, canons state etc. It will be discussed post v1. 
+
+Sub-Milestones:
+M6.0 — HP system + game-over flow. Stub damage with a debug keypress; confirm the retry flow resets everything, including any player who was ashore at sink-time.
+M6.1 — Add grey rocks to palette and loader. Make grey pixels impassable walls. Confirm the ship can't enter; no damage yet.
+M6.2 — Rock collision: damage + bounce + 1s wheel-stun. Confirm sails/anchor/movement still work during stun. Confirm anchor swing into a rock breaks the swing.
+M6.3 — Sand impact damage above the 30%-cruise threshold. Confirm M5.5 gentle docking takes no damage; ramming a beach does.
+M6.4 — Reef damage while moving. Confirm wind-push and anchor-swing both damage. Confirm sub-floor drift doesn't.
+M6.5 — HUD HP bar.
+M6.6 — Sprite degradation (color shift + listing) at the three thresholds.
+M6.7 — Damage feedback polish (camera shake, sprite white-flash, HUD pulse).
 
 **M7 — Juice & polish pass**
 Camera shake on impact, screen feedback, simple SFX hooks, a title screen,
@@ -637,6 +746,55 @@ phones architecture):
 These are the cheap experiments that would tell us whether hidden info 
 actually makes this game better, before betting the farm on phones.
 
+### Wood collection + on-ship repair (post-v1 backlog, captured 2026-05-23)
+
+Considered for M6, deferred to post-v1. The idea: players walk on
+shore (forest tiles), use interaction key to pick up wood, return to
+ship, use action key to deposit; deposited wood restores some HP.
+Wood would be a finite per-map resource — brown pixels harvested once
+and gone, no regeneration — making every repair a permanent
+expenditure of a strategic resource.
+
+Why it's not v1:
+1. §6 explicitly puts repair out of v1. Adding it now changes a
+   pillar, not a milestone.
+2. The feature surface is large: inventory state, pickup affordance,
+   deposit logic, repair rate, scarcity tuning, forest authoring
+   palette. Roughly the same complexity as M6 itself.
+3. Repair softens M6's damage tension exactly where it needs to be
+   felt cleanly. Tuning damage and tuning recovery against each
+   other before either is felt on its own is a tuning trap.
+4. Failure mode: both players abandoning ship to harvest. The game
+   becomes logistics + sailing transitions, not co-op sailing. v1's
+   M5.5 disembark already creates this risk for dig; doubling down
+   on "leave the ship" gameplay is a wrong-direction commitment
+   before the core sailing loop is proven.
+
+Decisions already made (so we don't re-litigate when this comes back):
+- Carrying wood is weightless inventory: a wood-carrying player can
+  use all stations and move normally. Wood is a state flag, not a
+  movement constraint.
+- Forest is a NEW palette entry already in §12; harvestable wood
+  would be either a SECOND palette entry (e.g. brown, specifically
+  for harvestable tiles) or per-pixel metadata on forest tiles.
+  Decide at pickup time.
+
+Still open when picked up:
+- Where does deposited wood "go"? Drop anywhere on deck (loose),
+  dedicated repair station, or apply-at-hull-breach (most ambitious,
+  pairs naturally with future localized leaks).
+- Repair rate: instantaneous on deposit, or hold-to-repair like the
+  dig station?
+- What happens if wood runs out and damage still pending? Run becomes
+  technically unwinnable — is that an acceptable consequence of player
+  choices, or do we need a "minimum guaranteed wood" rule?
+
+Precondition for picking this up: M6 must ship and be felt. If
+playtest says "the damage rules are great but I want to recover from
+mistakes," that's the signal. If it says "I keep dying and it feels
+arbitrary," fix damage tuning first — don't paper over feel with
+repair. Cheaper alternatives to test first: HP-on-treasure-collected,
+or generous-but-fixed starting HP per run.
 
 ## 12. The image-based world map format
 
@@ -645,12 +803,25 @@ loader maps each pixel color to a terrain type via a palette defined in
 code. This is the v1 level-authoring tool.
 
 ### Palette (initial, tweakable)
+| Terrain | Hex | Description |
+|---|---|---|
+| Deep water | `#1a4a72` | dark navy blue — the default void color (sailable) |
+| Shallow water | `#4d9bc7` | medium teal-blue |
+| Reef water | `#7a5a92` | muted purple (will become a hazard in M6) |
+| Sand | `#e8d49a` | warm pale beige (beaches) |
+| Grass | `#6ba848` | medium leaf green |
+| Forest | `#2a5a30` | dark olive green |
+| Rocks | `#808080` | grey |
+| **Spawn marker** | `#ff0000` | bright red — special: renders as deep water in-game, but the loader records the position and spawns the ship there. Falls back to world center if no marker is painted. Place exactly one red pixel anywhere on water. |
+| **Treasure marker** | `#ff00ff` | bright magenta — special: renders as sand in-game (buried under it), but the loader records the precise world position. The Dig station only activates within `dig_distance` of this tile. Place exactly one magenta pixel on a beach or shallow tile. Missing marker = dig is permanently inactive. |
+
 - Deep water (dark blue)
 - Shallow water (lighter blue)
 - Reef water (faint purple — also the reef HAZARD in M6)
 - Sand (beige)
 - Grass (green)
 - Forest (darker green)
+- Rock (grey `#808080`) — wall; ship cannot enter. HAZARD in M6.
 
 Exact hex values defined as constants in the loader script. Colors picked
 to be distinct under exact match AND visually calm (the brief: navigable,

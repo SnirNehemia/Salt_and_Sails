@@ -1,4 +1,4 @@
-[gd_scene load_steps=10 format=3 uid="uid://main"]
+[gd_scene load_steps=12 format=3 uid="uid://main"]
 
 [ext_resource type="PackedScene" uid="uid://ship" path="res://ship.tscn" id="1_ship"]
 [ext_resource type="Script" uid="uid://c7tmbwmsjdhkv" path="res://wind.gd" id="4_wind"]
@@ -9,6 +9,8 @@
 [ext_resource type="Script" uid="uid://c2mskqupver3a" path="res://hud_treasure_map.gd" id="9_treasure_map"]
 [ext_resource type="Script" uid="uid://cbhnoj2i7o84y" path="res://hud_victory.gd" id="10_victory"]
 [ext_resource type="Script" uid="uid://w0q0i8ttcoq8" path="res://framing_camera.gd" id="11_camera"]
+[ext_resource type="Script" uid="uid://b7lqsphpr5kpb" path="res://hud_hp_bar.gd" id="12_hp_bar"]
+[ext_resource type="Script" uid="uid://celt7rtogasnm" path="res://hud_game_over.gd" id="13_game_over"]
 
 [node name="Main" type="Node2D"]
 
@@ -73,3 +75,17 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("10_victory")
+
+[node name="HPBar" type="Node2D" parent="HUD"]
+position = Vector2(576, 14)
+script = ExtResource("12_hp_bar")
+
+[node name="GameOver" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("13_game_over")
